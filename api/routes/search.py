@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
+from api.search import misses
 from api.search.engine import SearchRequest, SearchResponse, search
 from api.search.query_parser import Mode, ParsedQuery, parse_query
 
@@ -22,14 +23,20 @@ def search_get(
     parse: Mode = "auto",
     model: str | None = None,
 ) -> SearchResponse:
-    return search(SearchRequest(q=q, k=k, offset=offset, parse=parse, model=model))
+    return _typed_search(SearchRequest(q=q, k=k, offset=offset, parse=parse, model=model))
 
 
 @router.post("/search", response_model=SearchResponse)
 def search_post(req: SearchRequest) -> SearchResponse:
     """Full request: explicit (user-edited) filters, relevance feedback
     (positive_ids / negative_ids), search-by-example (like_photo_id), signal ablation."""
-    return search(req)
+    return _typed_search(req)
+
+
+def _typed_search(req: SearchRequest) -> SearchResponse:
+    resp = search(req)
+    misses.record(req, resp)
+    return resp
 
 
 @router.get("/search/similar/{photo_id}", response_model=SearchResponse)

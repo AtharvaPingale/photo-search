@@ -861,7 +861,8 @@ def parse_query(
     with _cache_lock:
         if key in _cache:
             _cache.move_to_end(key)
-            return _cache[key]
+            # a copy: callers add their own filters to what we return
+            return _cache[key].model_copy(deep=True)
     try:
         llm = llm_parse(q, vocab, today, validate=mode != "llm_raw")
     except Exception as e:
@@ -872,7 +873,7 @@ def parse_query(
         _cache[key] = parsed
         while len(_cache) > 512:
             _cache.popitem(last=False)
-    return parsed
+    return parsed.model_copy(deep=True)
 
 
 def clear_parse_cache() -> None:

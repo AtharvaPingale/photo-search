@@ -19,6 +19,7 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 from rich.table import Table
+from rich.text import Text
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 db_app = typer.Typer(no_args_is_help=True, help="Database management")
@@ -31,6 +32,8 @@ quality_app = typer.Typer(
 app.add_typer(quality_app, name="quality")
 trash_app = typer.Typer(no_args_is_help=True, help="Trash: list, restore, permanently delete")
 app.add_typer(trash_app, name="trash")
+parser_app = typer.Typer(no_args_is_help=True, help="Query parser: what the rules miss")
+app.add_typer(parser_app, name="parser")
 console = Console()
 
 
@@ -533,6 +536,53 @@ def trash_purge(
     if not yes and not typer.confirm("Delete them permanently?"):
         raise typer.Abort()
     console.print(cleanup.purge(age))
+
+
+@parser_app.command("misses")
+def parser_misses(
+    field: Annotated[
+        str | None, typer.Option(help="only misses of this filter, e.g. place")
+    ] = None,
+    examples: Annotated[int, typer.Option(help="queries shown per group")] = 5,
+    include_covered: Annotated[
+        bool, typer.Option("--all", help="also show misses the rules handle by now")
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Searches where only the LLM found a filter, grouped by filter: candidate rules."""
+    from api.search import misses
+
+    out = misses.report(field, include_covered)
+    if as_json:
+        print(json.dumps(out, default=str, indent=2))
+        return
+    for g in out["groups"]:
+        title = f"{', '.join(g['fields'])}: {len(g['queries'])} queries, {g['searches']} searches"
+        t = Table("query", "n", "LLM added", "rules had", title=Text(title), title_justify="left")
+        for r in g["queries"][:examples]:
+            added = {f: r["llm"]["filters"][f] for f in r["fields"]}
+            name = r["query"] + (" (covered)" if r["covered"] else "")
+            cells = (name, str(r["searches"]), _kv(added), _kv(r["rules"]["filters"]) or "-")
+            t.add_row(*(Text(c) for c in cells))  # Text: queries aren't rich markup
+        console.print(t)
+    if not out["groups"]:
+        console.print("no misses to show")
+    if out["covered"] and not include_covered:
+        console.print(f"{out['covered']} logged queries are handled by the rules now (--all)")
+
+
+def _kv(filters: dict) -> str:
+    return ", ".join(f"{k}={v}" for k, v in filters.items())
+
+
+@parser_app.command("clear")
+def parser_clear(yes: Annotated[bool, typer.Option("--yes", help="don't ask")] = False) -> None:
+    """Delete the parser-miss log."""
+    from api.search import misses
+
+    if not yes and not typer.confirm("Delete all logged parser misses?"):
+        raise typer.Abort()
+    console.print(f"deleted {misses.clear()}")
 
 
 @app.command("import")

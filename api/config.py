@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     anthropic_model: str = "claude-opus-5"
     llm_timeout_s: float = 20.0
+    log_parser_misses: bool = True  # local log of filters only the LLM found
 
     # search
     default_k: int = 50
