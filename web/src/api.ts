@@ -153,6 +153,28 @@ export type QualityStats = {
   head: { model: string; use_embedding: boolean; n_sets: number; cv_top1: number; trained_at: string } | null;
 };
 
+export type MemoryYear = {
+  year: number;
+  years_ago: number;
+  n_photos: number;
+  places: string[];
+  photos: { photo_id: string; path: string; taken_at: string; place_name: string | null; thumb_url: string; display_url: string }[];
+};
+
+export type MemoryTrip = {
+  album_id: string;
+  title: string;
+  summary: string | null;
+  place_name: string | null;
+  start_at: string;
+  end_at: string | null;
+  n_photos: number;
+  years_ago: number;
+  cover_url: string | null;
+};
+
+export type Memories = { on: string; window_days: number; years: MemoryYear[]; trips: MemoryTrip[] };
+
 export type TrashItem = {
   id: string;
   original_path: string;
@@ -277,6 +299,7 @@ export const api = {
   album: (id: string) =>
     request<Album & { photos: { id: string; thumb_url: string; is_video_frame: boolean }[] }>("GET", `/api/albums/${id}`),
   groups: (kind: "duplicate" | "burst") => request<Group[]>("GET", `/api/groups/${kind}`),
+  memories: (on: string) => request<Memories>("GET", `/api/memories?${qs({ on })}`),
   keepOne: (kind: "duplicate" | "burst", groupId: number, keep: string, photo_ids: string[]) =>
     request<TrashResult>("POST", `/api/groups/${kind}/${groupId}/keep`, { keep, photo_ids }),
   trash: () => request<{ items: TrashItem[]; total: number; bytes: number }>("GET", "/api/trash"),

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type Filters, type Hit, type Parsed, type SearchResponse } from "../api";
 import { FilterChips } from "../components/FilterChips";
+import { Memories } from "../components/Memories";
 import { Lightbox } from "../components/Lightbox";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { SearchBar } from "../components/SearchBar";
@@ -140,6 +141,7 @@ export function SearchPage({ route }: { route: Route }) {
         <div className="banner warn">No photos matched those filters, so these are plain visual matches.</div>
       )}
       {summary && <div className="muted small summary">{summary}</div>}
+      {mode === "browse" && <Memories />}
       {mode === "browse" && <h2 className="section-title">Recent</h2>}
       {error && <div className="banner warn">{error}</div>}
       {!loading && done && items.length === 0 && !error && <div className="empty">No photos found.</div>}
