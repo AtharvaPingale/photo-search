@@ -4,6 +4,7 @@ import { api, type Album, type Group } from "../api";
 import { Lightbox } from "../components/Lightbox";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { LabelBest } from "./LabelBest";
+import { TrashList } from "./TrashList";
 import { formatDate } from "../format";
 import { navigate, type Route } from "../router";
 
@@ -62,7 +63,7 @@ function AlbumDetail({ id }: { id: string }) {
 
 export function OrganizePage({ route }: { route: Route }) {
   const k = route.params.get("kind");
-  const kind = k === "burst" || k === "label" ? k : "duplicate";
+  const kind = k === "burst" || k === "label" || k === "trash" ? k : "duplicate";
   return (
     <div className="page">
       <header className="page-header">
@@ -77,9 +78,12 @@ export function OrganizePage({ route }: { route: Route }) {
           <button className={kind === "label" ? "active" : ""} onClick={() => navigate("organize", { kind: "label" })}>
             Label best shots
           </button>
+          <button className={kind === "trash" ? "active" : ""} onClick={() => navigate("organize", { kind: "trash" })}>
+            Trash
+          </button>
         </div>
       </header>
-      {kind === "label" ? <LabelBest /> : <GroupList kind={kind} />}
+      {kind === "label" ? <LabelBest /> : kind === "trash" ? <TrashList /> : <GroupList kind={kind} />}
     </div>
   );
 }
@@ -87,28 +91,91 @@ export function OrganizePage({ route }: { route: Route }) {
 function GroupList({ kind }: { kind: "duplicate" | "burst" }) {
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [open, setOpen] = useState<{ g: number; i: number } | null>(null);
+  const [keeper, setKeeper] = useState<Record<number, string>>({}); // user's override of the suggested ★
+  const [picking, setPicking] = useState<number | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [notice, setNotice] = useState<{ text: string; undo?: string[]; error?: boolean } | null>(null);
   useEffect(() => {
     setGroups(null);
+    setKeeper({});
+    setPicking(null);
+    setNotice(null);
     void api.groups(kind).then(setGroups).catch(() => setGroups([]));
   }, [kind]);
+
+  const keepOne = async (g: Group) => {
+    const keep = keeper[g.group_id] ?? g.photos.find((p) => p.is_best)?.photo_id ?? g.photos[0].photo_id;
+    const others = g.photos.length - 1;
+    if (!window.confirm(`Keep the selected photo and move the other ${others} to the trash? You can restore them from the Trash tab.`)) return;
+    setBusy(g.group_id);
+    try {
+      const r = await api.keepOne(kind, g.group_id, keep, g.photos.map((p) => p.photo_id));
+      setGroups((gs) => (gs ?? []).filter((x) => x.group_id !== g.group_id));
+      const bad = r.failed.length;
+      setNotice({
+        text: `Moved ${r.trashed.length} to the trash${bad ? `; ${bad} could not be moved (${r.failed[0].error})` : ""}.`,
+        undo: r.trash_ids.length ? r.trash_ids : undefined,
+        error: bad > 0,
+      });
+    } catch (e) {
+      setNotice({ text: e instanceof Error ? e.message : "could not trash", error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const undo = async () => {
+    if (!notice?.undo) return;
+    const r = await api.restoreTrash(notice.undo);
+    setNotice({
+      text: `Restored ${r.restored} photo${r.restored === 1 ? "" : "s"}. They reappear in groups after you run photo-search organize.`,
+      error: r.failed.length > 0,
+    });
+  };
+
   return (
     <>
       <p className="muted small">
         {kind === "duplicate"
           ? "Near-identical copies (same content by CLIP and by perceptual hash). ★ marks the one to keep: most pixels, then sharpest."
-          : "Frames shot within a couple of seconds that look alike. ★ marks the sharpest."}
+          : "Frames shot within a couple of seconds that look alike. ★ marks the sharpest."}{" "}
+        Nothing is deleted: the rest go to the Trash tab.
       </p>
+      {notice && (
+        <div className={`notice${notice.error ? " error" : ""}`}>
+          {notice.text}
+          {notice.undo && <button className="link" onClick={() => void undo()}>Undo</button>}
+        </div>
+      )}
       {groups === null && <div className="spinner" />}
       {groups?.length === 0 && <div className="empty">Nothing found. Run <code>photo-search organize</code>.</div>}
-      {groups?.map((g, gi) => (
-        <div key={g.group_id} className="group">
-          <div className="muted small">{g.size} photos · {formatDate(g.photos[0]?.taken_at, true)}</div>
-          <PhotoGrid
-            photos={g.photos.map((p) => ({ photo_id: p.photo_id, thumb_url: p.thumb_url, badge: p.is_best ? "★ keep" : undefined }))}
-            onOpen={(i) => setOpen({ g: gi, i })}
-          />
-        </div>
-      ))}
+      {groups?.map((g, gi) => {
+        const keepId = keeper[g.group_id] ?? g.photos.find((p) => p.is_best)?.photo_id;
+        const isPicking = picking === g.group_id;
+        return (
+          <div key={g.group_id} className="group">
+            <div className="group-head">
+              <span className="muted small">{g.size} photos · {formatDate(g.photos[0]?.taken_at, true)}</span>
+              <span className="group-actions">
+                <button className="link" onClick={() => setPicking(isPicking ? null : g.group_id)}>
+                  {isPicking ? "Done choosing" : "Change keeper"}
+                </button>
+                <button className="primary" disabled={busy === g.group_id} onClick={() => void keepOne(g)}>
+                  Keep ★, trash {g.size - 1}
+                </button>
+              </span>
+            </div>
+            {isPicking && <div className="muted small">Tap the photo you want to keep.</div>}
+            <PhotoGrid
+              photos={g.photos.map((p) => ({ photo_id: p.photo_id, thumb_url: p.thumb_url, badge: p.photo_id === keepId ? "★ keep" : undefined }))}
+              onOpen={(i) => {
+                if (isPicking) setKeeper((k) => ({ ...k, [g.group_id]: g.photos[i].photo_id }));
+                else setOpen({ g: gi, i });
+              }}
+            />
+          </div>
+        );
+      })}
       {open && groups && (
         <Lightbox
           items={groups[open.g].photos}

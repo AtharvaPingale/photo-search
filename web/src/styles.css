@@ -229,3 +229,9 @@ th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--bg3)
 .label-tile:hover, .label-tile:focus-visible { border-color: var(--accent); }
 .label-tile img { width: 100%; display: block; }
 .label-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* trash / keep-one */
+.group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.group-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0; }
+.notice { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: var(--bg3); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.notice.error { color: var(--danger); }

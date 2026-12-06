@@ -89,6 +89,10 @@ class Settings(BaseSettings):
         return self.data_dir / "display"
 
     @property
+    def trash_dir(self) -> Path:
+        return self.data_dir / "trash"
+
+    @property
     def faces_dir(self) -> Path:
         return self.data_dir / "faces"
 

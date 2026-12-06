@@ -29,6 +29,8 @@ quality_app = typer.Typer(
     no_args_is_help=True, help="Photo quality: exposure, best-shot model, scoring"
 )
 app.add_typer(quality_app, name="quality")
+trash_app = typer.Typer(no_args_is_help=True, help="Trash: list, restore, permanently delete")
+app.add_typer(trash_app, name="trash")
 console = Console()
 
 
@@ -477,6 +479,60 @@ def quality_score(rescore: bool = False) -> None:
     from workers import quality
 
     console.print(quality.score_pending(rescore=rescore))
+
+
+@trash_app.command("list")
+def trash_list(limit: int = 50) -> None:
+    """What's in the trash, newest first."""
+    from workers import cleanup
+
+    out = cleanup.list_trash(limit)
+    t = Table("id", "trashed", "reason", "MB", "original path")
+    for r in out["items"]:
+        t.add_row(
+            str(r["id"]), r["trashed_at"].strftime("%Y-%m-%d %H:%M"), r["reason"],
+            f"{(r['size_bytes'] or 0) / 1e6:.1f}", r["original_path"],
+        )  # fmt: skip
+    console.print(t)
+    console.print(f"{out['total']} photos, {out['bytes'] / 1e6:.0f} MB")
+
+
+@trash_app.command("restore")
+def trash_restore(
+    ids: Annotated[list[str], typer.Argument(help="trash ids from `trash list`")],
+) -> None:
+    """Put photos back where they were and index them again."""
+    import uuid
+
+    from workers import cleanup
+
+    console.print(cleanup.restore([uuid.UUID(i) for i in ids], inline=True))
+
+
+@trash_app.command("purge")
+def trash_purge(
+    older_than_days: Annotated[
+        float, typer.Option(help="only photos trashed at least this long ago")
+    ] = 30,
+    everything: Annotated[
+        bool, typer.Option("--all", help="ignore age and empty the whole trash")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="don't ask")] = False,
+) -> None:
+    """PERMANENTLY delete trashed photos. This is the only way a photo is ever really deleted."""
+    from workers import cleanup
+
+    age = None if everything else older_than_days
+    plan = cleanup.purge(age, dry_run=True)
+    if not plan["would_delete"]:
+        console.print("nothing to purge")
+        return
+    console.print(
+        f"{plan['would_delete']} photos, {plan['bytes'] / 1e6:.0f} MB, will be deleted for good."
+    )
+    if not yes and not typer.confirm("Delete them permanently?"):
+        raise typer.Abort()
+    console.print(cleanup.purge(age))
 
 
 @app.command("import")

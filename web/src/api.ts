@@ -153,6 +153,18 @@ export type QualityStats = {
   head: { model: string; use_embedding: boolean; n_sets: number; cv_top1: number; trained_at: string } | null;
 };
 
+export type TrashItem = {
+  id: string;
+  original_path: string;
+  reason: "duplicate" | "burst" | "manual";
+  trashed_at: string;
+  size_bytes: number | null;
+  taken_at: string | null;
+  thumb_url: string | null;
+};
+
+export type TrashResult = { trashed: string[]; trash_ids: string[]; failed: { id: string; error: string }[] };
+
 export type AgentAnswer = {
   question: string;
   answer: string;
@@ -265,6 +277,12 @@ export const api = {
   album: (id: string) =>
     request<Album & { photos: { id: string; thumb_url: string; is_video_frame: boolean }[] }>("GET", `/api/albums/${id}`),
   groups: (kind: "duplicate" | "burst") => request<Group[]>("GET", `/api/groups/${kind}`),
+  keepOne: (kind: "duplicate" | "burst", groupId: number, keep: string, photo_ids: string[]) =>
+    request<TrashResult>("POST", `/api/groups/${kind}/${groupId}/keep`, { keep, photo_ids }),
+  trash: () => request<{ items: TrashItem[]; total: number; bytes: number }>("GET", "/api/trash"),
+  restoreTrash: (ids: string[]) =>
+    request<{ restored: number; failed: { id: string; error: string }[]; indexed: number; queued: boolean }>(
+      "POST", "/api/trash/restore", { ids }),
   qualityNext: (n = 6) => request<QualityGroup[]>("GET", `/api/quality/next?${qs({ n })}`),
   qualityLabel: (best: string, photo_ids: string[]) =>
     request<{ label_set: string }>("POST", "/api/quality/labels", { best, photo_ids }),
