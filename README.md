@@ -188,6 +188,7 @@ Also found by this run and fixed: the default fusion weights referenced a signal
 
 - **Near-duplicates** need both signals to agree: CLIP cosine ≥ 0.95 and perceptual-hash distance ≤ 10 bits. The suggested keeper is the largest, then sharpest. `make dup-eval` measures precision/recall on labelled pairs; the sampler mixes flagged pairs with near misses so recall is measurable too.
 - **Bursts**: same camera, ≤ 2 s apart, similar. Best pick = highest variance of the Laplacian (sharpness).
+- **Best-shot model (experimental)**: sharpness alone can pick a crisp shot with closed eyes. Organize → *Label best shots* shows one burst at a time; tap the one you'd keep. After ~20 labels, `photo-search quality backfill` (exposure for older photos) then `photo-search quality train` fits a pairwise model over sharpness, exposure clipping and the image embedding, and writes `photos.quality`. `make quality-eval` compares it with plain sharpness on held-out groups and prints win/loss counts and a sign-test p-value. **Bursts still pick by sharpness until that report shows the model winning**; the score is trained on within-burst contrasts, so it is not yet a library-wide "quality" number.
 - **Auto albums**: the timeline is split at 8-hour gaps, "home" is the region with the most photo-days, consecutive away-from-home segments merge into trips; the LLM writes a title and summary from places, dates and captions (template fallback).
 
 ## The agent

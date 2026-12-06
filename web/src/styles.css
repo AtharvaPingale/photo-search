@@ -219,3 +219,13 @@ th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--bg3)
 .login { max-width: 360px; margin: 0 auto; padding: 18vh 20px 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .login form { display: flex; gap: 8px; width: 100%; }
 .login input { flex: 1; }
+
+/* label best shots */
+.label-grid { display: grid; gap: 6px; margin: 10px 0; }
+.label-grid.n2, .label-grid.n4 { grid-template-columns: repeat(2, 1fr); }
+.label-grid.n3 { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 640px) { .label-grid.n3 { grid-template-columns: repeat(2, 1fr); } }
+.label-tile { padding: 0; border: 3px solid transparent; border-radius: 8px; background: var(--bg3); overflow: hidden; }
+.label-tile:hover, .label-tile:focus-visible { border-color: var(--accent); }
+.label-tile img { width: 100%; display: block; }
+.label-actions { display: flex; gap: 8px; flex-wrap: wrap; }

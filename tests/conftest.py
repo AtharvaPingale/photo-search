@@ -34,7 +34,7 @@ from PIL import Image  # noqa: E402
 from PIL.TiffImagePlugin import IFDRational  # noqa: E402
 
 TABLES = [
-    "feedback", "imports",
+    "feedback", "imports", "quality_labels",
     "album_photos", "albums", "photo_groups", "people", "faces", "ocr_text", "captions",
     "image_embeddings", "photos",
 ]  # fmt: skip

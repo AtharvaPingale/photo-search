@@ -141,6 +141,18 @@ export type Group = {
   photos: { photo_id: string; is_best: boolean; path: string; taken_at: string | null; width: number; height: number; sharpness: number; thumb_url: string }[];
 };
 
+export type QualityGroup = {
+  group_id: number;
+  photos: { photo_id: string; thumb_url: string; display_url: string }[];
+};
+
+export type QualityStats = {
+  labelled_sets: number;
+  needed: number;
+  scored_photos: number;
+  head: { model: string; use_embedding: boolean; n_sets: number; cv_top1: number; trained_at: string } | null;
+};
+
 export type AgentAnswer = {
   question: string;
   answer: string;
@@ -253,6 +265,11 @@ export const api = {
   album: (id: string) =>
     request<Album & { photos: { id: string; thumb_url: string; is_video_frame: boolean }[] }>("GET", `/api/albums/${id}`),
   groups: (kind: "duplicate" | "burst") => request<Group[]>("GET", `/api/groups/${kind}`),
+  qualityNext: (n = 6) => request<QualityGroup[]>("GET", `/api/quality/next?${qs({ n })}`),
+  qualityLabel: (best: string, photo_ids: string[]) =>
+    request<{ label_set: string }>("POST", "/api/quality/labels", { best, photo_ids }),
+  qualityUndo: (labelSet: string) => request<{ deleted: boolean }>("DELETE", `/api/quality/labels/${labelSet}`),
+  qualityStats: () => request<QualityStats>("GET", "/api/quality/stats"),
 
   ask: (question: string) => request<AgentAnswer>("POST", "/api/agent/ask", { question }),
 

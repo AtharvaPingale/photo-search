@@ -151,6 +151,7 @@ def extract(path: Path, photo_id: uuid.UUID, file_hash: str) -> dict[str, Any]:
         row["thumb_path"] = stored(tp)
         row["phash"] = media.perceptual_hash(thumb)
         row["sharpness"] = media.sharpness(thumb)
+        row["exposure_clip"] = media.exposure_clip(thumb)
 
     row.update(place_name=None, admin1=None, country=None)
     if row.get("lat") is not None and row.get("lon") is not None:
@@ -166,7 +167,8 @@ PHOTO_COLS = [
     "id", "path", "file_hash", "size_bytes", "mtime", "media_type", "format", "taken_at",
     "tz_offset_min", "lat", "lon", "place_name", "admin1", "country", "camera", "lens",
     "focal_length", "focal_length_35mm", "aperture", "iso", "shutter", "exposure_s", "width",
-    "height", "orientation", "keywords", "duration_s", "thumb_path", "phash", "sharpness", "error",
+    "height", "orientation", "keywords", "duration_s", "thumb_path", "phash", "sharpness", "exposure_clip",
+    "error",
 ]  # fmt: skip
 
 
@@ -189,7 +191,8 @@ def clear_derived(conn: Conn, photo_id: uuid.UUID) -> None:
         conn.execute(f"DELETE FROM {table} WHERE photo_id = %s", (photo_id,))
     conn.execute("DELETE FROM photos WHERE source_video_id = %s", (photo_id,))
     conn.execute(
-        "UPDATE photos SET faces_indexed_at = NULL, frames_indexed_at = NULL WHERE id = %s",
+        "UPDATE photos SET faces_indexed_at = NULL, frames_indexed_at = NULL, "
+        "quality = NULL, quality_model = NULL WHERE id = %s",
         (photo_id,),
     )
 

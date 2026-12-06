@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Album, type Group } from "../api";
 import { Lightbox } from "../components/Lightbox";
 import { PhotoGrid } from "../components/PhotoGrid";
+import { LabelBest } from "./LabelBest";
 import { formatDate } from "../format";
 import { navigate, type Route } from "../router";
 
@@ -60,13 +61,8 @@ function AlbumDetail({ id }: { id: string }) {
 }
 
 export function OrganizePage({ route }: { route: Route }) {
-  const kind = route.params.get("kind") === "burst" ? "burst" : "duplicate";
-  const [groups, setGroups] = useState<Group[] | null>(null);
-  const [open, setOpen] = useState<{ g: number; i: number } | null>(null);
-  useEffect(() => {
-    setGroups(null);
-    void api.groups(kind).then(setGroups).catch(() => setGroups([]));
-  }, [kind]);
+  const k = route.params.get("kind");
+  const kind = k === "burst" || k === "label" ? k : "duplicate";
   return (
     <div className="page">
       <header className="page-header">
@@ -78,8 +74,25 @@ export function OrganizePage({ route }: { route: Route }) {
           <button className={kind === "burst" ? "active" : ""} onClick={() => navigate("organize", { kind: "burst" })}>
             Bursts
           </button>
+          <button className={kind === "label" ? "active" : ""} onClick={() => navigate("organize", { kind: "label" })}>
+            Label best shots
+          </button>
         </div>
       </header>
+      {kind === "label" ? <LabelBest /> : <GroupList kind={kind} />}
+    </div>
+  );
+}
+
+function GroupList({ kind }: { kind: "duplicate" | "burst" }) {
+  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [open, setOpen] = useState<{ g: number; i: number } | null>(null);
+  useEffect(() => {
+    setGroups(null);
+    void api.groups(kind).then(setGroups).catch(() => setGroups([]));
+  }, [kind]);
+  return (
+    <>
       <p className="muted small">
         {kind === "duplicate"
           ? "Near-identical copies (same content by CLIP and by perceptual hash). ★ marks the one to keep: most pixels, then sharpest."
@@ -104,6 +117,6 @@ export function OrganizePage({ route }: { route: Route }) {
           onClose={() => setOpen(null)}
         />
       )}
-    </div>
+    </>
   );
 }

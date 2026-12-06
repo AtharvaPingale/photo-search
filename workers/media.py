@@ -159,6 +159,14 @@ def sharpness(im: Image.Image) -> float:
     return float(cv2.Laplacian(g, cv2.CV_32F).var())
 
 
+def exposure_clip(im: Image.Image, lo: int = 5, hi: int = 250) -> float:
+    """Fraction of pixels that are crushed to black or blown to white on a 256 px grayscale copy."""
+    import numpy as np
+
+    g = np.asarray(im.convert("L").resize((256, 256)), dtype=np.uint8)
+    return float(((g <= lo) | (g >= hi)).mean())
+
+
 def perceptual_hash(im: Image.Image) -> str:
     import imagehash
 

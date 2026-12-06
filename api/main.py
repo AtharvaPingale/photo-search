@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from api.auth import AuthMiddleware
 from api.auth import router as auth_router
 from api.config import ROOT
-from api.routes import agent, albums, labels, organize, people, photos, search
+from api.routes import agent, albums, labels, organize, people, photos, quality, search
 
 log = logging.getLogger(__name__)
 WEB_DIST = ROOT / "web" / "dist"
@@ -64,7 +64,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
     )
     app.include_router(auth_router, prefix="/api")
-    for r in (search, photos, people, albums, organize, labels, agent):
+    for r in (search, photos, people, albums, organize, labels, agent, quality):
         app.include_router(r.router, prefix="/api")
 
     @app.get("/api/health")

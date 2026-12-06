@@ -25,6 +25,10 @@ db_app = typer.Typer(no_args_is_help=True, help="Database management")
 faces_app = typer.Typer(no_args_is_help=True, help="Face detection, clustering and privacy")
 app.add_typer(db_app, name="db")
 app.add_typer(faces_app, name="faces")
+quality_app = typer.Typer(
+    no_args_is_help=True, help="Photo quality: exposure, best-shot model, scoring"
+)
+app.add_typer(quality_app, name="quality")
 console = Console()
 
 
@@ -442,6 +446,37 @@ def watch(
     from workers.watch import watch as do_watch
 
     do_watch(paths or None, inline=inline, poll=poll)
+
+
+@quality_app.command("backfill")
+def quality_backfill() -> None:
+    """Measure exposure for photos ingested before it was tracked (reads stored thumbnails)."""
+    from workers import quality
+
+    console.print(quality.backfill_exposure())
+
+
+@quality_app.command("train")
+def quality_train(
+    embedding: Annotated[
+        bool, typer.Option(help="include the image embedding as a feature")
+    ] = True,
+    score: Annotated[bool, typer.Option(help="rescore every photo afterwards")] = True,
+) -> None:
+    """Fit the best-shot model on your labels (Organize -> Label best shots), then score photos."""
+    from workers import quality
+
+    console.print(quality.train(use_embedding=embedding))
+    if score:
+        console.print(quality.score_pending(rescore=True))
+
+
+@quality_app.command("score")
+def quality_score(rescore: bool = False) -> None:
+    """Score photos that have no quality score yet with the trained model."""
+    from workers import quality
+
+    console.print(quality.score_pending(rescore=rescore))
 
 
 @app.command("import")

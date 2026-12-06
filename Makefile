@@ -91,6 +91,9 @@ face-eval:  ## face clustering purity / coverage from eval/queries/face_labels.c
 dup-eval:  ## duplicate detection precision / recall from eval/queries/dup_pairs.csv
 	$(RUN) python -m eval.dup_eval score
 
+quality-eval:  ## best-shot picking: sharpness vs learned model, from your burst labels
+	$(RUN) python -m eval.quality_eval run
+
 load-test:  ## 100k synthetic photos: index build time, latency, storage
 	$(RUN) python -m eval.load_test --n 100000
 
@@ -114,5 +117,5 @@ restore:  ## restore the newest backup, or: make restore BACKUP=backups/photos-.
 	sh scripts/restore.sh $(BACKUP)
 
 .PHONY: help install up down logs migrate index index-queue faces organize watch serve web-dev web-build pair test lint \
-	eval eval-test tune-fusion ablation compare-models parser-eval agent-eval face-eval dup-eval load-test mlflow \
+	eval eval-test tune-fusion ablation compare-models parser-eval agent-eval face-eval dup-eval quality-eval load-test mlflow \
 	pairs finetune backup restore
