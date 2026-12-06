@@ -21,6 +21,7 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -28,6 +29,7 @@ import numpy as np
 from api.db.session import get_conn
 from api.ml.clip import get_clip
 from workers.embed import load_embeddings
+from workers.media import media_kind
 
 log = logging.getLogger(__name__)
 
@@ -113,7 +115,8 @@ def find_duplicates(
         meta = {
             r["id"]: r
             for r in conn.execute(
-                "SELECT id, phash, width, height, sharpness FROM photos WHERE id = ANY(%s)", (ids,)
+                "SELECT id, path, phash, width, height, sharpness FROM photos WHERE id = ANY(%s)",
+                (ids,),
             )
         }
     sims, idx = topk_neighbours(X, k=10)
@@ -126,11 +129,12 @@ def find_duplicates(
             if hamming_hex(meta[a]["phash"], meta[b]["phash"]) <= phash_max:
                 uf.union(a, b)
     groups = uf.groups()
-    # best copy: most pixels, then sharpest
+    # best copy: the RAW if there is one, then most pixels, then sharpest
     best = {
         gi: max(
             g,
             key=lambda p: (
+                media_kind(Path(meta[p]["path"])) == "raw",
                 (meta[p]["width"] or 0) * (meta[p]["height"] or 0),
                 meta[p]["sharpness"] or 0,
             ),

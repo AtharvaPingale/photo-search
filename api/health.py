@@ -497,12 +497,20 @@ def overall(items: list[dict[str, str]]) -> str:
 
 def report(*, wait_for_disk: bool = False, redis: Any = None) -> dict[str, Any]:
     with get_conn() as conn:
+
+        def probe(fn: Any) -> Any:
+            def run() -> Any:
+                with conn.transaction():  # a failed query must not poison the next probe
+                    return fn(conn)
+
+            return _safe(run)
+
         rep: dict[str, Any] = {
             "generated_at": datetime.now(UTC).isoformat(),
             "image_model": get_image_model_spec().name,
-            "stages": _safe(lambda: stages(conn)),
-            "errors": _safe(lambda: errors(conn)),
-            "database": _safe(lambda: database(conn)),
+            "stages": probe(stages),
+            "errors": probe(errors),
+            "database": probe(database),
         }
     rep["queue"] = queue_status(redis)
     rep["disk"] = _safe(disk)

@@ -127,7 +127,7 @@ function ClusterPhotos({ cluster, onZoom, onClose }: { cluster: MapCluster; onZo
   const fetchPage = useCallback(
     async (offset: number): Promise<Hit[]> => {
       const { west, south, east, north } = cluster;
-      const rows = await api.browse({ bbox: { west, south, east, north } }, PAGE, offset);
+      const rows = await api.browse({ bbox: { west, south, east, north }, media: "photo" }, PAGE, offset);
       return rows.map((r) => ({ ...(r as unknown as Hit), photo_id: r.id }));
     },
     [cluster],

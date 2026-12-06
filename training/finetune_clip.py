@@ -157,6 +157,9 @@ def clip_loss(
     return (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
 
 
+NEG_REF = 64  # ordinary photos the hard-negative loss is measured against
+
+
 def relative_scores(txt: torch.Tensor, img: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:
     """cos(text_i, image_i) minus text_i's mean cosine to the reference photos."""
     txt = F.normalize(txt, dim=-1)
@@ -279,8 +282,15 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
     if hard:
         model.eval()
         n_txt, n_img = encode_rows(model, neg, preprocess_val, tok, device)
-        _, r_img = encode_rows(model, reference, preprocess_val, tok, device)
+        # the loss compares against these same photos before and during training; a different
+        # set (say the training batch) would offset the hinge by the difference between them
+        loss_ref = reference[:NEG_REF]
+        _, r_img = encode_rows(model, loss_ref, preprocess_val, tok, device)
         base_scores = relative_scores(n_txt, n_img, r_img)
+        ref_pixels = []
+        for r in loss_ref:
+            with Image.open(r["image"]) as im:
+                ref_pixels.append(preprocess_val(im.convert("RGB")))
         order: list[int] = []
     else:
         print(
@@ -341,6 +351,10 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
                         for i in pick:
                             with Image.open(neg[i]["image"]) as im:
                                 batch.append(preprocess_val(im.convert("RGB")))
+                        with torch.no_grad():
+                            ref_vecs = model.encode_image(
+                                torch.stack(ref_pixels).to(device)
+                            ).float()
                         # scaled like the contrastive logits, so the two terms are comparable
                         loss = loss + a.neg_weight * model.logit_scale.exp().clamp(
                             max=100
@@ -349,7 +363,7 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
                                 tok([neg[i]["text"] for i in pick]).to(device)
                             ).float(),
                             model.encode_image(torch.stack(batch).to(device)).float(),
-                            img_vecs,
+                            ref_vecs,
                             base_scores[pick],
                             a.neg_margin,
                         )

@@ -13,7 +13,8 @@ MERCATOR_LIMIT = 85.0511  # Web Mercator is undefined at the poles
 
 # what the map counts: the same rows /photos/browse returns, so a cluster's count
 # and the grid it opens agree
-LOCATED = "p.media_type = 'image' AND p.lat IS NOT NULL AND p.lon IS NOT NULL"
+PHOTOS = "p.media_type = 'image' AND NOT p.is_video_frame"  # a video is not 60 photos
+LOCATED = f"{PHOTOS} AND p.lat IS NOT NULL AND p.lon IS NOT NULL"
 
 
 def clusters(conn: Conn, bbox: BBox, zoom: int) -> list[dict[str, Any]]:
@@ -45,7 +46,7 @@ def summary(conn: Conn) -> dict[str, Any]:
     row = conn.execute(
         f"""
         SELECT count(*) FILTER (WHERE {LOCATED}) AS located,
-               count(*) FILTER (WHERE p.media_type = 'image' AND (p.lat IS NULL OR p.lon IS NULL)) AS unlocated,
+               count(*) FILTER (WHERE {PHOTOS} AND (p.lat IS NULL OR p.lon IS NULL)) AS unlocated,
                min(p.lat) FILTER (WHERE {LOCATED}) AS south, max(p.lat) FILTER (WHERE {LOCATED}) AS north,
                min(p.lon) FILTER (WHERE {LOCATED}) AS west, max(p.lon) FILTER (WHERE {LOCATED}) AS east
         FROM photos p

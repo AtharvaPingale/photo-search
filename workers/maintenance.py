@@ -39,6 +39,11 @@ def relink(old_prefix: str, new_prefix: str, dry_run: bool = False) -> int:
                 "WHERE dest_path LIKE %s",
                 (new, old, like + os.sep + "%"),
             )
+            conn.execute(
+                "UPDATE trash SET original_path = %s || substring(original_path from length(%s) + 1) "
+                "WHERE original_path LIKE %s",
+                (new, old, like + os.sep + "%"),
+            )
             conn.commit()
     return n
 

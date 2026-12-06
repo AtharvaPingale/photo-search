@@ -25,13 +25,14 @@ export function SearchPage({ route }: { route: Route }) {
   const [neg, setNeg] = useState<string[]>([]);
   const [imageResult, setImageResult] = useState<SearchResponse | null>(null);
   const [imageName, setImageName] = useState<string | null>(null);
+  const [imageSeq, setImageSeq] = useState(0); // two region searches look alike otherwise
   const [open, setOpen] = useState<number | null>(null);
   const [meta, setMeta] = useState<Meta>({ resp: null });
   // what later pages repeat: the first page's parse (or its fallback), never re-parsed
   const base = useRef<{ semantic: string; filters: Filters | null }>({ semantic: q, filters: null });
 
   const mode = imageResult ? "image" : like ? "similar" : q || area || override ? "text" : "browse";
-  const key = JSON.stringify({ q, like, area, override, pos, neg, image: imageResult?.query ?? null, n: imageName });
+  const key = JSON.stringify({ q, like, area, override, pos, neg, image: imageResult?.query ?? null, n: imageName, seq: imageSeq });
 
   const fetchPage = useCallback(
     async (offset: number): Promise<Hit[]> => {
@@ -48,7 +49,7 @@ export function SearchPage({ route }: { route: Route }) {
       if (offset === 0 && !override) {
         const bbox = parseBBox(area);
         const r = await api.search({ q, parse: "auto", filters: bbox ? { bbox } : null, k: PAGE, offset: 0, positive_ids: pos, negative_ids: neg });
-        base.current = r.fallback_used ? { semantic: q, filters: null } : { semantic: r.parsed.semantic, filters: r.parsed.filters };
+        base.current = r.fallback_used ? { semantic: q, filters: bbox ? { bbox } : null } : { semantic: r.parsed.semantic, filters: r.parsed.filters };
         setMeta({ resp: r });
         return r.hits;
       }
@@ -71,6 +72,7 @@ export function SearchPage({ route }: { route: Route }) {
     try {
       const r = await api.searchByImage(file);
       setImageResult(r);
+      setImageSeq((n) => n + 1);
       setMeta({ resp: r });
     } catch {
       setImageResult(null);

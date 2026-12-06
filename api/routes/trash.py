@@ -27,7 +27,7 @@ class RestoreIn(BaseModel):
 class KeepIn(BaseModel):
     keep: uuid.UUID
     photo_ids: list[uuid.UUID] = Field(
-        min_length=2, max_length=50, description="the group as the user saw it"
+        min_length=2, max_length=500, description="the group as the user saw it"
     )
 
 

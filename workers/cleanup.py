@@ -1,13 +1,14 @@
 """Trash and restore: get rid of duplicates and burst rejects without ever losing a photo.
 
 Trashing moves the file to DATA_DIR/trash and deletes its database rows (see migration
-005). The order inside one photo's transaction is what makes it safe:
+005). The order for one photo is what makes it safe:
 
-    copy to trash -> verify (size and hash) -> DB changes -> delete original -> commit
+    copy to trash -> verify and fsync -> commit the trash record
+    -> DB changes -> delete original -> commit
 
-Any failure before the commit rolls the database back and removes the trash copy, and the
-original is only deleted once everything else has succeeded. Nothing here ever hard-deletes
-a photo's only copy; that is `purge`, which is CLI-only and asks first.
+The record is committed first, so a crash at any later point leaves a trash entry that
+restore understands. If a step fails, the record and the copy are removed again. Nothing here
+ever hard-deletes a photo's only copy; that is `purge`, which is CLI-only and asks first.
 
 The original file is the only thing removed from the library folder. Sidecars (.xmp, .AAE)
 stay where they are, so restoring a RAW puts it back next to its Lightroom keywords.
@@ -16,6 +17,7 @@ stay where they are, so restoring a RAW puts it back next to its Lightroom keywo
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -23,6 +25,7 @@ from typing import Any
 
 from api.config import get_settings
 from api.db.session import Conn, get_conn
+from api.ml.registry import get_image_model_spec
 from api.paths import resolve, stored
 from workers import media
 
@@ -50,19 +53,60 @@ def _copy_verified(src: Path, dest: Path, size: int | None, file_hash: str | Non
         raise TrashError("copy was short; nothing was moved")
     if file_hash is not None and media.hash_file(dest, size) != file_hash:
         raise TrashError("copy does not match the original; nothing was moved")
+    _fsync(dest)
+
+
+def _fsync(path: Path) -> None:
+    """Make the file and its directory entry survive a power cut."""
+    for p in (path, path.parent):
+        fd = os.open(p, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _check_keeper(keeper: dict[str, Any]) -> Path:
+    """The copy being kept must really be there before anything else is moved out."""
+    path = Path(keeper["path"])
+    if not path.is_file() or (
+        keeper["file_hash"] is not None
+        and media.hash_file(path, keeper["size_bytes"]) != keeper["file_hash"]
+    ):
+        raise ValueError("the photo you're keeping is missing or changed on disk; run a scan first")
+    return path
+
+
+def _derived_files(conn: Conn, photo_id: uuid.UUID) -> list[Path]:
+    """Every other picture of this photo we made: resized copies and face crops."""
+    s = get_settings()
+    pid = str(photo_id)
+    out = [s.small_thumbs_dir / pid[:2] / f"{pid}.webp"]
+    out += (s.display_dir / pid[:2]).glob(f"{pid}_*.jpg")
+    for r in conn.execute("SELECT crop_path FROM faces WHERE photo_id = %s", (photo_id,)):
+        if (p := resolve(r["crop_path"])) is not None:
+            out.append(p)
+    return out
 
 
 # ---------------------------------------------------------------- trash
 
 
 def _trash_one(
-    conn: Conn, r: dict[str, Any], reason: str, keeper_id: uuid.UUID | None
+    conn: Conn,
+    r: dict[str, Any],
+    reason: str,
+    keeper_id: uuid.UUID | None,
+    keeper_path: Path | None,
 ) -> uuid.UUID:
     if r["media_type"] != "image" or r["is_video_frame"]:
         raise TrashError("only still photos can be trashed")
     src = Path(r["path"])
     if not src.exists():
         raise TrashError("the file is missing on disk")
+    # a symlink (or a second spelling on a case-insensitive disk) of the kept file
+    if keeper_path is not None and os.path.samefile(src, keeper_path):
+        raise TrashError("this is the same file as the one you're keeping")
     st = src.stat()
     if r["size_bytes"] is not None and st.st_size != r["size_bytes"]:
         raise TrashError("the file changed since it was indexed; run a scan first")
@@ -71,7 +115,7 @@ def _trash_one(
     dest = trash_root() / tid.hex[:2] / f"{tid}_{src.name}"
     thumb_src = resolve(r["thumb_path"])
     thumb_dest = trash_root() / "thumbs" / f"{tid}.jpg"
-    original_gone = False
+    original_gone = recorded = False
     try:
         # the hash check also catches a file edited in place since indexing
         _copy_verified(src, dest, st.st_size, r["file_hash"])
@@ -82,12 +126,14 @@ def _trash_one(
             has_thumb = True
         conn.execute(
             "INSERT INTO trash (id, original_path, trash_path, thumb_path, file_hash, size_bytes, taken_at, "
-            "width, height, reason, keeper_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            "width, height, reason, keeper_id, photo_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
                 tid, str(src), stored(dest), stored(thumb_dest) if has_thumb else None, r["file_hash"],
-                st.st_size, r["taken_at"], r["width"], r["height"], reason, keeper_id,
+                st.st_size, r["taken_at"], r["width"], r["height"], reason, keeper_id, r["id"],
             ),
         )  # fmt: skip
+        conn.commit()
+        recorded = True
         # A backup folder that still holds this photo must not re-import it. A row that
         # exists already (imported, duplicate) blocks that too; only an error row needs upgrading.
         conn.execute(
@@ -95,6 +141,14 @@ def _trash_one(
             "ON CONFLICT (file_hash) DO UPDATE SET status = 'trashed' WHERE imports.status = 'error'",
             (r["file_hash"], str(src), stored(dest)),
         )
+        model = get_image_model_spec().name
+        conn.execute(
+            "UPDATE quality_labels q SET sharpness = p.sharpness, exposure_clip = p.exposure_clip, "
+            "embed_model = %s, embedding = (SELECT embedding FROM image_embeddings e "
+            "WHERE e.photo_id = p.id AND e.model = %s) FROM photos p WHERE p.id = %s AND q.photo_id = p.id",
+            (model, model, r["id"]),
+        )
+        derived = _derived_files(conn, r["id"])
         conn.execute("DELETE FROM photos WHERE id = %s", (r["id"],))
         src.unlink()
         original_gone = True
@@ -105,11 +159,15 @@ def _trash_one(
             # the commit failed after the original was deleted: the trash copy is now the only one
             log.critical("trashed copy is the ONLY copy of %s; it is at %s", src, dest)
         else:
+            if recorded:
+                conn.execute("DELETE FROM trash WHERE id = %s", (tid,))
+                conn.commit()
             dest.unlink(missing_ok=True)
             thumb_dest.unlink(missing_ok=True)
         raise
-    if thumb_src is not None:
-        thumb_src.unlink(missing_ok=True)
+    for p in [thumb_src, *derived]:
+        if p is not None:
+            p.unlink(missing_ok=True)
     return tid
 
 
@@ -149,11 +207,14 @@ def trash_photos(
     trash_ids: list[uuid.UUID] = []
     failed: list[dict[str, str]] = []
     with get_conn() as conn:
-        if (
-            keeper_id is not None
-            and not conn.execute("SELECT 1 FROM photos WHERE id = %s", (keeper_id,)).fetchone()
-        ):
-            raise ValueError("the keeper is not in the library")
+        keeper_path = None
+        if keeper_id is not None:
+            keeper = conn.execute(
+                "SELECT path, file_hash, size_bytes FROM photos WHERE id = %s", (keeper_id,)
+            ).fetchone()
+            if not keeper:
+                raise ValueError("the keeper is not in the library")
+            keeper_path = _check_keeper(keeper)
         rows = {
             r["id"]: r
             for r in conn.execute(
@@ -167,7 +228,7 @@ def trash_photos(
                 failed.append({"id": str(pid), "error": "not in the library"})
                 continue
             try:
-                trash_ids.append(_trash_one(conn, rows[pid], reason, keeper_id))
+                trash_ids.append(_trash_one(conn, rows[pid], reason, keeper_id, keeper_path))
                 trashed.append(pid)
             except (TrashError, OSError) as e:
                 failed.append({"id": str(pid), "error": str(e) or type(e).__name__})
@@ -231,6 +292,7 @@ def restore(ids: list[uuid.UUID], *, inline: bool = False) -> dict[str, Any]:
     from workers.ingest import scan
 
     restored: list[Path] = []
+    old_ids: dict[Path, uuid.UUID] = {}
     failed: list[dict[str, str]] = []
     with get_conn() as conn:
         rows = {r["id"]: r for r in conn.execute("SELECT * FROM trash WHERE id = ANY(%s)", (ids,))}
@@ -242,6 +304,8 @@ def restore(ids: list[uuid.UUID], *, inline: bool = False) -> dict[str, Any]:
             try:
                 dest = _restore_one(conn, r)
                 restored.append(dest)
+                if r["photo_id"] is not None:
+                    old_ids[dest] = r["photo_id"]
             except (TrashError, OSError) as e:
                 conn.rollback()
                 failed.append({"id": str(tid), "error": str(e) or type(e).__name__})
@@ -255,6 +319,14 @@ def restore(ids: list[uuid.UUID], *, inline: bool = False) -> dict[str, Any]:
         return out
     stats = scan(restored, remove_missing=False)
     ids_new = stats.photo_ids
+    with get_conn() as conn:
+        for path, old in old_ids.items():
+            conn.execute(
+                "UPDATE quality_labels q SET photo_id = p.id FROM photos p "
+                "WHERE p.path = %s AND q.photo_id = %s",
+                (str(path), old),
+            )
+        conn.commit()
     out["indexed"] = len(ids_new)
     if ids_new and inline:
         from workers.pipeline import run_pipeline
@@ -284,7 +356,7 @@ def _restore_one(conn: Conn, r: dict[str, Any]) -> Path:
             raise TrashError(f"a different file is already at {dest}")
         # already back (an interrupted restore); just clean up the trash entry
     else:
-        _copy_verified(src, dest, r["size_bytes"], r["file_hash"])
+        _publish(src, dest, r)
     conn.execute("DELETE FROM trash WHERE id = %s", (r["id"],))
     conn.execute(
         "DELETE FROM imports WHERE file_hash = %s AND status = 'trashed'", (r["file_hash"],)
@@ -294,6 +366,25 @@ def _restore_one(conn: Conn, r: dict[str, Any]) -> Path:
     if (t := resolve(r["thumb_path"])) is not None:
         t.unlink(missing_ok=True)
     return dest
+
+
+def _publish(src: Path, dest: Path, r: dict[str, Any]) -> None:
+    """Copy back under a hidden name, which scans skip, so a failed copy never leaves a
+    partial photo at `dest`. Never overwrites."""
+    tmp = dest.parent / f".restore-{r['id']}.part"
+    try:
+        _copy_verified(src, tmp, r["size_bytes"], r["file_hash"])
+        try:
+            os.link(tmp, dest)
+        except FileExistsError:
+            raise
+        except OSError:  # no hard links on this filesystem
+            if dest.exists():
+                raise TrashError(f"a different file is already at {dest}") from None
+            os.rename(tmp, dest)
+        _fsync(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def purge(older_than_days: float | None = None, *, dry_run: bool = False) -> dict[str, Any]:

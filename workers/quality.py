@@ -96,11 +96,15 @@ def load_sets(model: str) -> list[LabelledSet]:
     or that lack an exposure value are dropped rather than guessed at."""
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT q.label_set, q.photo_id, q.is_best, p.sharpness, p.exposure_clip, e.embedding "
-            "FROM quality_labels q JOIN photos p ON p.id = q.photo_id "
+            # a trashed photo has no row in `photos`; its features are on the label
+            "SELECT q.label_set, q.photo_id, q.is_best, "
+            "coalesce(p.sharpness, q.sharpness) AS sharpness, "
+            "coalesce(p.exposure_clip, q.exposure_clip) AS exposure_clip, "
+            "coalesce(e.embedding, CASE WHEN q.embed_model = %s THEN q.embedding END) AS embedding "
+            "FROM quality_labels q LEFT JOIN photos p ON p.id = q.photo_id "
             "LEFT JOIN image_embeddings e ON e.photo_id = q.photo_id AND e.model = %s "
             "ORDER BY q.label_set, q.photo_id",
-            (model,),
+            (model, model),
         ).fetchall()
     by_set: dict[uuid.UUID, list[dict]] = defaultdict(list)
     for r in rows:

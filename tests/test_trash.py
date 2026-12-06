@@ -365,3 +365,78 @@ def test_trash_result_carries_ids_that_restore_accepts(lib):
     out = cleanup.trash_photos([pid(lib["b"])])
     assert len(out["trash_ids"]) == 1
     assert cleanup.restore([uuid.UUID(out["trash_ids"][0])])["restored"] == 1
+
+
+# ------------------------------------------------------------------ regressions from review
+
+
+def test_keep_refuses_when_the_kept_file_is_gone(lib):
+    keep, other = pid(lib["a"]), pid(lib["b"])
+    lib["a"].unlink()
+    with pytest.raises(ValueError, match="missing or changed"):
+        cleanup.trash_photos([other], reason="duplicate", keeper_id=keep)
+    assert lib["b"].exists() and n("trash") == 0
+
+
+def test_keeping_a_symlink_does_not_trash_its_target(lib):
+    link = lib["root"] / "link.jpg"
+    link.symlink_to(lib["a"])
+    scan([lib["root"]])
+    out = cleanup.trash_photos([pid(lib["a"])], reason="duplicate", keeper_id=pid(link))
+    assert out["trashed"] == [] and "same file" in out["failed"][0]["error"]
+    assert link.read_bytes() and n("trash") == 0
+
+
+def test_failed_restore_leaves_nothing_behind_and_can_be_retried(lib, monkeypatch):
+    tid = uuid.UUID(cleanup.trash_photos([pid(lib["b"])])["trash_ids"][0])
+
+    def disk_full(src, dest):
+        Path(dest).write_bytes(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copy2", disk_full)
+    assert cleanup.restore([tid])["restored"] == 0
+    monkeypatch.undo()
+    assert list(lib["b"].parent.iterdir()) == []
+    assert cleanup.restore([tid])["restored"] == 1
+
+
+def test_purge_leaves_no_resized_copies(lib, client):
+    victim = pid(lib["b"])
+    assert client.get(f"/api/photos/{victim}/display").status_code == 200
+    assert client.get(f"/api/photos/{victim}/thumb?size=256").status_code == 200
+    cleanup.trash_photos([victim])
+    cleanup.purge()
+    from api.config import get_settings
+
+    assert not list(get_settings().data_dir.rglob(f"{victim}*"))
+
+
+def test_relink_moves_trash_destinations_too(lib):
+    from workers.maintenance import relink
+
+    cleanup.trash_photos([pid(lib["b"])])
+    relink(str(lib["root"]), "/mnt/new")
+    with get_conn() as conn:
+        row = conn.execute("SELECT original_path FROM trash").fetchone()
+    assert row["original_path"] == "/mnt/new/copies/b.jpg"
+
+
+def test_best_shot_labels_survive_trash_and_restore(lib):
+    from api.ml.registry import get_image_model_spec
+    from workers.quality import load_sets
+
+    keep, other, label_set = pid(lib["a"]), pid(lib["b"]), uuid.uuid4()
+    with get_conn() as conn:
+        for p in (keep, other):
+            conn.execute(
+                "INSERT INTO quality_labels (label_set, photo_id, is_best) VALUES (%s, %s, %s)",
+                (label_set, p, p == keep),
+            )
+        conn.commit()
+    tid = uuid.UUID(cleanup.trash_photos([other])["trash_ids"][0])
+    (s,) = load_sets(get_image_model_spec().name)
+    assert len(s.photo_ids) == 2 and s.embed is not None
+    cleanup.restore([tid])
+    (s,) = load_sets(get_image_model_spec().name)
+    assert set(s.photo_ids) == {keep, pid(lib["b"])}

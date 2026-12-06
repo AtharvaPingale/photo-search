@@ -22,7 +22,11 @@ export function TrashList() {
     });
 
   const restore = async () => {
-    const r = await api.restoreTrash([...selected]);
+    const r = await api.restoreTrash([...selected]).catch((e: Error) => {
+      setMsg({ text: `Could not restore: ${e.message}`, error: true });
+      return null;
+    });
+    if (!r) return;
     setSelected(new Set());
     setMsg({
       text:

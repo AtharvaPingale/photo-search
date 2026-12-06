@@ -113,6 +113,8 @@ function GroupList({ kind }: { kind: "duplicate" | "burst" }) {
       const r = await api.keepOne(kind, g.group_id, keep, g.photos.map((p) => p.photo_id));
       setGroups((gs) => (gs ?? []).filter((x) => x.group_id !== g.group_id));
       const bad = r.failed.length;
+      // some stayed behind: show the group as it is now
+      if (bad) void api.groups(kind).then(setGroups).catch(() => undefined);
       setNotice({
         text: `Moved ${r.trashed.length} to the trash${bad ? `; ${bad} could not be moved (${r.failed[0].error})` : ""}.`,
         undo: r.trash_ids.length ? r.trash_ids : undefined,
@@ -127,7 +129,11 @@ function GroupList({ kind }: { kind: "duplicate" | "burst" }) {
 
   const undo = async () => {
     if (!notice?.undo) return;
-    const r = await api.restoreTrash(notice.undo);
+    const r = await api.restoreTrash(notice.undo).catch((e: Error) => {
+      setNotice({ ...notice, text: `Could not undo: ${e.message}`, error: true });
+      return null;
+    });
+    if (!r) return;
     setNotice({
       text: `Restored ${r.restored} photo${r.restored === 1 ? "" : "s"}. They reappear in groups after you run photo-search organize.`,
       error: r.failed.length > 0,
@@ -138,7 +144,7 @@ function GroupList({ kind }: { kind: "duplicate" | "burst" }) {
     <>
       <p className="muted small">
         {kind === "duplicate"
-          ? "Near-identical copies (same content by CLIP and by perceptual hash). ★ marks the one to keep: most pixels, then sharpest."
+          ? "Near-identical copies (same content by CLIP and by perceptual hash). ★ marks the one to keep: the RAW if there is one, then most pixels, then sharpest."
           : "Frames shot within a couple of seconds that look alike. ★ marks the sharpest."}{" "}
         Nothing is deleted: the rest go to the Trash tab.
       </p>
