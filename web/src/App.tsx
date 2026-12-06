@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { api } from "./api";
 import { Icon, type IconName } from "./components/Icon";
@@ -11,12 +11,16 @@ import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { navigate, useRoute } from "./router";
 
+// Leaflet and the outline data are only downloaded when the map is opened
+const MapPage = lazy(() => import("./pages/MapPage"));
+
 type Auth = "checking" | "ok" | "login";
 
 const TABS: { path: string; label: string; icon: IconName }[] = [
   { path: "search", label: "Search", icon: "search" },
   { path: "people", label: "People", icon: "users" },
   { path: "albums", label: "Albums", icon: "albums" },
+  { path: "map", label: "Map", icon: "map" },
   { path: "ask", label: "Ask", icon: "sparkle" },
   { path: "library", label: "Library", icon: "menu" },
 ];
@@ -66,6 +70,9 @@ export default function App() {
     case "organize":
       page = <OrganizePage route={route} />;
       break;
+    case "map":
+      page = <MapPage route={route} />;
+      break;
     case "ask":
       page = <AskPage />;
       break;
@@ -93,7 +100,9 @@ export default function App() {
           </a>
         ))}
       </nav>
-      <main>{page}</main>
+      <main>
+        <Suspense fallback={<div className="spinner center" />}>{page}</Suspense>
+      </main>
     </div>
   );
 }

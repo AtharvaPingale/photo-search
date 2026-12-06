@@ -7,6 +7,7 @@ import { Lightbox } from "../components/Lightbox";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { SearchBar } from "../components/SearchBar";
 import { isEmptyFilters } from "../format";
+import { parseBBox } from "../mapGeo";
 import { useInfinite } from "../hooks/useInfinite";
 import { takeRegionSearch } from "../regionSearch";
 import { navigate, type Route } from "../router";
@@ -18,6 +19,7 @@ type Meta = { resp: SearchResponse | null };
 export function SearchPage({ route }: { route: Route }) {
   const q = route.params.get("q") ?? "";
   const like = route.params.get("like");
+  const area = route.params.get("bbox"); // "search this area" from the map
   const [override, setOverride] = useState<{ semantic: string; filters: Filters } | null>(null);
   const [pos, setPos] = useState<string[]>([]);
   const [neg, setNeg] = useState<string[]>([]);
@@ -28,8 +30,8 @@ export function SearchPage({ route }: { route: Route }) {
   // what later pages repeat: the first page's parse (or its fallback), never re-parsed
   const base = useRef<{ semantic: string; filters: Filters | null }>({ semantic: q, filters: null });
 
-  const mode = imageResult ? "image" : like ? "similar" : q || override ? "text" : "browse";
-  const key = JSON.stringify({ q, like, override, pos, neg, image: imageResult?.query ?? null, n: imageName });
+  const mode = imageResult ? "image" : like ? "similar" : q || area || override ? "text" : "browse";
+  const key = JSON.stringify({ q, like, area, override, pos, neg, image: imageResult?.query ?? null, n: imageName });
 
   const fetchPage = useCallback(
     async (offset: number): Promise<Hit[]> => {
@@ -44,7 +46,8 @@ export function SearchPage({ route }: { route: Route }) {
         return r.hits;
       }
       if (offset === 0 && !override) {
-        const r = await api.search({ q, parse: "auto", k: PAGE, offset: 0, positive_ids: pos, negative_ids: neg });
+        const bbox = parseBBox(area);
+        const r = await api.search({ q, parse: "auto", filters: bbox ? { bbox } : null, k: PAGE, offset: 0, positive_ids: pos, negative_ids: neg });
         base.current = r.fallback_used ? { semantic: q, filters: null } : { semantic: r.parsed.semantic, filters: r.parsed.filters };
         setMeta({ resp: r });
         return r.hits;

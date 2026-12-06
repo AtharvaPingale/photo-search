@@ -27,6 +27,7 @@ export function filterChips(f: Filters): Chip[] {
   if (f.media) chips.push({ key: "media", icon: "film", label: f.media === "video" ? "videos" : "photos" });
   if (f.orientation) chips.push({ key: "orientation", icon: "orientation", label: f.orientation });
   if (f.keywords?.length) chips.push({ key: "keywords", icon: "hash", label: f.keywords.join(", ") });
+  if (f.bbox) chips.push({ key: "bbox", icon: "map", label: "map area" });
   if (f.album_id) chips.push({ key: "album_id", icon: "folder", label: "album" });
   return chips;
 }

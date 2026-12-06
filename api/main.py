@@ -34,6 +34,9 @@ from api.routes import (
     system,
     trash,
 )
+from api.routes import (
+    map as map_routes,
+)
 
 log = logging.getLogger(__name__)
 WEB_DIST = ROOT / "web" / "dist"
@@ -87,6 +90,7 @@ def create_app() -> FastAPI:
         quality,
         trash,
         memories,
+        map_routes,
         system,
     ):
         app.include_router(r.router, prefix="/api")

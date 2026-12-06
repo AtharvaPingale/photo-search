@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     backup_stale_hours: float = (
         36  # the health page warns when the newest backup is older than this
     )
+    # Map view. Empty tile URL = no outside requests: a local PMTiles file if there is
+    # one (default DATA_DIR/map/basemap.pmtiles), else a bundled country outline.
+    map_tile_url: str = ""  # e.g. https://tile.example.org/{z}/{x}/{y}.png
+    map_tile_attribution: str = ""
+    map_pmtiles: Path | None = None
 
     # library
     photo_roots: list[Path] = Field(default_factory=list)
@@ -90,6 +95,10 @@ class Settings(BaseSettings):
     @property
     def display_dir(self) -> Path:
         return self.data_dir / "display"
+
+    @property
+    def basemap_path(self) -> Path:
+        return self.map_pmtiles or self.data_dir / "map" / "basemap.pmtiles"
 
     @property
     def trash_dir(self) -> Path:

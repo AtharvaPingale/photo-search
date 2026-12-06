@@ -21,6 +21,7 @@ It started as CLIP semantic search and grew into a hybrid system: a query parser
 - [Using it from your phone](#using-it-from-your-phone)
 - [How search works](#how-search-works)
 - [Evaluation](#evaluation) and [results](#results)
+- [Map](#map)
 - [Faces and privacy](#faces-and-privacy)
 - [Organisation: duplicates, bursts, albums](#organisation)
 - [The agent](#the-agent)
@@ -172,6 +173,16 @@ nDCG@10 on the dev split (109 queries; 51 more held out), local Florence-2 capti
 The parser does what it's for (metadata 0.830 → 0.947). Captions *hurt* at equal weight here and tuned fusion only ties CLIP + parser: COCO's queries are exactly the kind of caption CLIP was trained on, and keyword search over Florence's long captions is pure noise (its tuned weight is 0). Tuning chose these weights by 5-fold CV on dev (0.903 vs 0.867 for equal weights). Whether captions earn their GPU hours on a personal library, with its counts, actions and text queries, is what your own eval has to show.
 
 Also found by this run and fixed: the default fusion weights referenced a signal name that doesn't exist; the tuner's "CLIP only" baseline silently gave other signals weight 1; the geocoder tagged photos with neighbourhoods ("Chicago Loop", "Hatsudai") so "in Tokyo" found nothing; the agent date-sorted before cutting its result list and answered "no giraffe photos" when there were ten.
+
+## Map
+
+The Map tab shows geotagged photos as clusters. Tap one to see its photos, or type in the box above the map to search only inside the area on screen (it appears as a removable "map area" filter).
+
+An online map server would learn which places you look at, so by default nothing is fetched from outside:
+
+- **Default:** a bundled country outline (Natural Earth). Fine for finding a trip, no streets.
+- **Detailed, still offline:** put a [Protomaps](https://docs.protomaps.com/basemaps/downloads) `.pmtiles` extract at `data/map/basemap.pmtiles` (or set `PS_MAP_PMTILES`). For example, with the `pmtiles` CLI: `pmtiles extract https://build.protomaps.com/YYYYMMDD.pmtiles data/map/basemap.pmtiles --bbox=WEST,SOUTH,EAST,NORTH`.
+- **Online tiles (opt-in):** set `PS_MAP_TILE_URL` to a `{z}/{x}/{y}` raster URL, and `PS_MAP_TILE_ATTRIBUTION` to the credit your provider requires.
 
 ## Faces and privacy
 

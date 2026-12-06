@@ -12,13 +12,37 @@ import re
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Near(BaseModel):
     lat: float
     lon: float
     radius_km: float = 25.0
+
+
+class BBox(BaseModel):
+    """A map rectangle in degrees. west > east means it crosses the antimeridian."""
+
+    west: float = Field(ge=-180, le=180)
+    south: float = Field(ge=-90, le=90)
+    east: float = Field(ge=-180, le=180)
+    north: float = Field(ge=-90, le=90)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> BBox:
+        if self.south > self.north:
+            raise ValueError("south must not be greater than north")
+        return self
+
+    def to_sql(self, alias: str = "p") -> tuple[str, dict[str, float]]:
+        lon = f"{alias}.lon"
+        joiner = "AND" if self.west <= self.east else "OR"
+        sql = (
+            f"({alias}.lat BETWEEN %(f_south)s AND %(f_north)s "
+            f"AND ({lon} >= %(f_west)s {joiner} {lon} <= %(f_east)s))"
+        )
+        return sql, {f"f_{k}": v for k, v in self.model_dump().items()}
 
 
 class SearchFilters(BaseModel):
@@ -28,6 +52,7 @@ class SearchFilters(BaseModel):
     years: list[int] | None = None
     place: str | None = Field(None, description="city, state/region or country name")
     near: Near | None = None
+    bbox: BBox | None = None
     camera: str | None = None
     lens: str | None = None
     focal_min: float | None = None
@@ -100,6 +125,10 @@ def to_sql(f: SearchFilters | None, alias: str = "p") -> tuple[str, dict[str, An
             f" <= %(f_near_r)s)"
         )
         params.update(f_near_lat=f.near.lat, f_near_lon=f.near.lon, f_near_r=f.near.radius_km)
+    if f.bbox:
+        bbox_sql, bbox_params = f.bbox.to_sql(a)
+        parts.append(bbox_sql)
+        params.update(bbox_params)
     if f.camera:
         parts.append(f"{a}.camera ILIKE %(f_camera)s")
         params["f_camera"] = f"%{_escape_like(f.camera.strip())}%"

@@ -1,6 +1,8 @@
 // Typed client for the FastAPI backend. Same-origin, cookie auth: any 401 fires
 // an "auth-required" event and the app swaps to the login screen.
 
+import type { BBox } from "./mapGeo";
+
 export type Filters = {
   date_from?: string | null;
   date_to?: string | null;
@@ -20,6 +22,23 @@ export type Filters = {
   orientation?: "landscape" | "portrait" | "square" | null;
   keywords?: string[];
   album_id?: string | null;
+  bbox?: BBox | null;
+};
+
+export type MapInfo = {
+  basemap: { kind: "tiles" | "pmtiles" | "outline"; url: string; attribution: string };
+  located: number;
+  unlocated: number;
+  bounds: BBox | null;
+};
+
+export type MapCluster = BBox & {
+  n: number;
+  lat: number;
+  lon: number;
+  place_name: string | null;
+  photo_id: string;
+  thumb_url: string;
 };
 
 export type Hit = {
@@ -334,6 +353,8 @@ export const api = {
   album: (id: string) =>
     request<Album & { photos: { id: string; thumb_url: string; is_video_frame: boolean }[] }>("GET", `/api/albums/${id}`),
   groups: (kind: "duplicate" | "burst") => request<Group[]>("GET", `/api/groups/${kind}`),
+  mapInfo: () => request<MapInfo>("GET", "/api/map"),
+  mapClusters: (b: BBox, zoom: number) => request<MapCluster[]>("GET", `/api/map/clusters?${qs({ ...b, zoom })}`),
   memories: (on: string) => request<Memories>("GET", `/api/memories?${qs({ on })}`),
   keepOne: (kind: "duplicate" | "burst", groupId: number, keep: string, photo_ids: string[]) =>
     request<TrashResult>("POST", `/api/groups/${kind}/${groupId}/keep`, { keep, photo_ids }),

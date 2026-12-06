@@ -379,10 +379,12 @@ def search(req: SearchRequest, conn: Conn | None = None) -> SearchResponse:
     t = lap("parse", t)
 
     resp = _retrieve(conn, req, parsed, by_example, timings)
-    if not resp.hits and req.fallback and not parsed.filters.is_empty() and not by_example:
+    # a map area is a deliberate choice, not a guess: the fallback never widens beyond it
+    kept = flt.SearchFilters(bbox=parsed.filters.bbox)
+    if not resp.hits and req.fallback and parsed.filters != kept and not by_example:
         # parser (or user) produced filters that match nothing: fall back to pure semantic
         loose = ParsedQuery(
-            text=req.q, semantic=req.q, filters=flt.SearchFilters(), source=parsed.source,
+            text=req.q, semantic=req.q, filters=kept, source=parsed.source,
             error=parsed.error,
         )  # fmt: skip
         resp = _retrieve(conn, req, loose, by_example, timings)
