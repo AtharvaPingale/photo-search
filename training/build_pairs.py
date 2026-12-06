@@ -5,6 +5,11 @@ Sources
   keywords  Lightroom / XMP keywords -> "a photo of {kw1}, {kw2}, {kw3}"
   feedback  "more like this" clicks from search: (the query typed, the photo liked)
 
+"Less like this" clicks are written separately (negatives_*.jsonl) as hard
+negatives. Only the latest click for a (query, photo) counts. A negative's text is
+the visual part of the query as the rule parser reads it: rejecting a photo for
+"dog in Paris" says nothing about how dog-like it is relative to "Paris".
+
 Leakage precautions (all counted in the manifest)
   1. Every photo labelled relevant for ANY eval query (dev or test) is excluded,
      and so is every photo in the same near-duplicate or burst group, and every
@@ -33,6 +38,7 @@ from typing import Any
 from api.config import get_settings
 from api.db.session import get_conn
 from api.paths import resolve
+from api.search.query_parser import load_vocab, parse_query
 from eval.dataset import load_queries
 
 GENERIC_KEYWORDS = {
@@ -148,32 +154,62 @@ def build(out_dir: Path, val_frac: float = 0.05, max_keywords: int = 4) -> dict[
                     "source": "keywords",
                 }
             )
-        for r in conn.execute("SELECT query, photo_id FROM feedback WHERE label = 1"):
-            q = r["query"]
-            if _norm(q) in eval_norm or any(jaccard(q, e) >= 0.6 for e in eval_texts):
+        vocab = load_vocab()
+        negatives: list[dict[str, Any]] = []
+        # a later click on the same (query, photo) replaces the earlier one
+        latest = {
+            (_norm(r["query"]), r["photo_id"]): r
+            for r in conn.execute("SELECT query, photo_id, label FROM feedback ORDER BY id")
+        }
+        for r in latest.values():
+            q, label = r["query"], r["label"]
+            text = q
+            if label == -1:
+                text = parse_query(q, "rules", vocab=vocab).semantic.strip()
+                if not text:
+                    stats["negative_filter_only_query"] += 1
+                    continue
+            if any(
+                _norm(t) in eval_norm or any(jaccard(t, e) >= 0.6 for e in eval_texts)
+                for t in (q, text)
+            ):
                 stats["feedback_dropped_eval_like"] += 1
                 continue
             if r["photo_id"] in excluded or r["photo_id"] not in photos:
                 stats["feedback_excluded_photo"] += 1
                 continue
-            pairs.append({"photo_id": r["photo_id"], "text": q, "source": "feedback"})
+            rec = {"photo_id": r["photo_id"], "text": text, "source": "feedback"}
+            (pairs if label == 1 else negatives).append(rec)
 
-    train: list[dict[str, Any]] = []
-    val: list[dict[str, Any]] = []
-    for pr in pairs:
-        p = photos[pr["photo_id"]]
-        rec = {
-            **pr,
-            "photo_id": str(pr["photo_id"]),
-            "file_hash": p["file_hash"],
-            "image": str(resolve(p["thumb_path"])),
-        }
-        (val if val_by_day(p["taken_at"], pr["photo_id"], val_frac) else train).append(rec)
-    for name, rows in (("train", train), ("val", val)):
+    def split(rows: list[dict[str, Any]]) -> tuple[list, list]:
+        train: list[dict[str, Any]] = []
+        val: list[dict[str, Any]] = []
+        for pr in rows:
+            p = photos[pr["photo_id"]]
+            rec = {
+                **pr,
+                "photo_id": str(pr["photo_id"]),
+                "file_hash": p["file_hash"],
+                "image": str(resolve(p["thumb_path"])),
+            }
+            (val if val_by_day(p["taken_at"], pr["photo_id"], val_frac) else train).append(rec)
+        return train, val
+
+    train, val = split(pairs)
+    neg_train, neg_val = split(negatives)  # by the same days, so no outing straddles
+    for name, rows in (
+        ("train", train),
+        ("val", val),
+        ("negatives_train", neg_train),
+        ("negatives_val", neg_val),
+    ):
         (out_dir / f"{name}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows))
     manifest = {
         "n_train": len(train),
         "n_val": len(val),
+        "n_negatives_train": len(neg_train),
+        "n_negatives_val": len(neg_val),
+        "n_negative_queries_train": len({_norm(x["text"]) for x in neg_train}),
         "n_photos_train": len({x["photo_id"] for x in train}),
         "by_source": dict(Counter(x["source"] for x in train)),
         "leakage_exclusions": leak,

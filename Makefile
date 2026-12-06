@@ -101,7 +101,7 @@ mlflow:  ## MLflow UI on :5000
 	$(RUN) mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
 
 # ---------------------------------------------------------------- fine-tuning
-pairs:  ## training pairs from captions, keywords, feedback (eval photos excluded)
+pairs:  ## training pairs and hard negatives from captions, keywords, feedback (eval photos excluded)
 	$(RUN) python -m training.build_pairs
 
 finetune:  ## LoRA fine-tune of CLIP, saved as finetuned-v1

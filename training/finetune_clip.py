@@ -11,6 +11,13 @@ Two modes:
 Loss: symmetric InfoNCE (the CLIP loss). Pairs in a batch that share the exact same
 text (common with keyword templates) are masked out of each other's negatives.
 
+Hard negatives ("less like this" clicks): a hinge asks each rejected photo to lose
+`--neg-margin` of cosine similarity to its query, measured against typical photos
+(not in absolute terms: lowering every score alike would satisfy that and change no
+ranking). Off until there are `--min-negatives` clicks over `--min-neg-queries`
+queries. `neg_percentile` (held-out clicks; lower is better) is the share of
+ordinary photos a rejected photo still outranks. `--neg-weight 0` is the control run.
+
 Robustness: `--wise-alpha` saves WiSE-FT weights, alpha * finetuned + (1 - alpha) * base.
 Interpolating back toward the base model usually keeps most of the in-domain gain
 while giving back less of CLIP's general knowledge; pick alpha on the eval *dev* split.
@@ -150,6 +157,64 @@ def clip_loss(
     return (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
 
 
+def relative_scores(txt: torch.Tensor, img: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:
+    """cos(text_i, image_i) minus text_i's mean cosine to the reference photos."""
+    txt = F.normalize(txt, dim=-1)
+    own = (txt * F.normalize(img, dim=-1)).sum(-1)
+    return own - (txt @ F.normalize(ref, dim=-1).T).mean(-1)
+
+
+def negative_loss(
+    txt: torch.Tensor,
+    img: torch.Tensor,
+    ref: torch.Tensor,
+    base_scores: torch.Tensor,
+    margin: float,
+) -> torch.Tensor:
+    """Zero once every rejected photo sits `margin` below where the base model put it."""
+    return F.relu(relative_scores(txt, img, ref.detach()) - (base_scores - margin)).mean()
+
+
+def use_negatives(rows: list[dict[str, Any]], weight: float, min_n: int, min_queries: int) -> bool:
+    return weight > 0 and len(rows) >= min_n and len({r["text"] for r in rows}) >= min_queries
+
+
+def read_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+@torch.no_grad()
+def encode_rows(model, rows, transform, tokenizer, device) -> tuple[torch.Tensor, torch.Tensor]:
+    """(text vectors, image vectors) for a list of pairs, without augmentation."""
+    texts, imgs = [], []
+    for i in range(0, len(rows), 128):
+        chunk = rows[i : i + 128]
+        batch = []
+        for r in chunk:
+            with Image.open(r["image"]) as im:
+                batch.append(transform(im.convert("RGB")))
+        imgs.append(model.encode_image(torch.stack(batch).to(device)).float())
+        texts.append(model.encode_text(tokenizer([r["text"] for r in chunk]).to(device)).float())
+    return torch.cat(texts), torch.cat(imgs)
+
+
+@torch.no_grad()
+def negative_percentile(model, negatives, reference, transform, tokenizer, device) -> float:
+    """Mean share of reference photos that score below each rejected photo for its query."""
+    was_training = model.training
+    model.eval()
+    txt, img = (
+        F.normalize(v, dim=-1) for v in encode_rows(model, negatives, transform, tokenizer, device)
+    )
+    _, ref = encode_rows(model, reference, transform, tokenizer, device)
+    own = (txt * img).sum(-1, keepdim=True)
+    share = (txt @ F.normalize(ref, dim=-1).T < own).float().mean().item()
+    model.train(was_training)
+    return share
+
+
 @torch.no_grad()
 def evaluate(model, loader, device) -> dict[str, float]:
     """Text->image recall@1/5 within the validation set (one pair per image is enough)."""
@@ -205,6 +270,29 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
         drop_last=True,
     )
     vl = DataLoader(va, batch_size=256, shuffle=False, num_workers=a.workers, collate_fn=collate)
+    neg = read_rows(a.data / "negatives_train.jsonl")
+    neg_val = read_rows(a.data / "negatives_val.jsonl")
+    # a fixed sample of ordinary photos, one row each: what rejected photos are measured against
+    by_photo = {r["image"]: r for r in (va.rows or tr.rows)}
+    reference = random.sample(list(by_photo.values()), min(256, len(by_photo)))
+    hard = use_negatives(neg, a.neg_weight, a.min_negatives, a.min_neg_queries)
+    if hard:
+        model.eval()
+        n_txt, n_img = encode_rows(model, neg, preprocess_val, tok, device)
+        _, r_img = encode_rows(model, reference, preprocess_val, tok, device)
+        base_scores = relative_scores(n_txt, n_img, r_img)
+        order: list[int] = []
+    else:
+        print(
+            f"hard negatives off: {len(neg)} training clicks over {len({r['text'] for r in neg})} queries "
+            f"(need {a.min_negatives} over {a.min_neg_queries}, and --neg-weight > 0)"
+        )
+
+    def neg_metric() -> dict[str, float]:
+        if not neg_val:
+            return {}
+        p = negative_percentile(model, neg_val, reference, preprocess_val, tok, device)
+        return {"neg_percentile": p}
 
     params = (
         add_lora(model, a.rank, a.lora_alpha)
@@ -227,7 +315,7 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
     with mlflow_run("finetune", run_name, enabled=not a.no_mlflow) as run:
         run.log_params({**{k: str(v) for k, v in vars(a).items()}, "trainable_params": n_train, "git_commit": git_commit(),
                         "n_train_pairs": len(tr), "n_val_pairs": len(va)})  # fmt: skip
-        before = evaluate(model, vl, device)
+        before = {**evaluate(model, vl, device), **neg_metric()}
         run.log_metrics({f"{k}_before": v for k, v in before.items()})
         print(f"trainable params: {n_train:,}  before: {before}")
         step = 0
@@ -238,12 +326,33 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
                 with torch.autocast(
                     device_type=device, dtype=torch.bfloat16, enabled=device == "cuda"
                 ):
+                    img_vecs = model.encode_image(imgs.to(device)).float()
                     loss = clip_loss(
-                        model.encode_image(imgs.to(device)).float(),
+                        img_vecs,
                         model.encode_text(toks.to(device)).float(),
                         model.logit_scale,
                         texts,
                     )
+                    if hard:
+                        if len(order) < a.neg_batch:
+                            order += random.sample(range(len(neg)), len(neg))
+                        pick, order = order[: a.neg_batch], order[a.neg_batch :]
+                        batch = []
+                        for i in pick:
+                            with Image.open(neg[i]["image"]) as im:
+                                batch.append(preprocess_val(im.convert("RGB")))
+                        # scaled like the contrastive logits, so the two terms are comparable
+                        loss = loss + a.neg_weight * model.logit_scale.exp().clamp(
+                            max=100
+                        ).detach() * negative_loss(
+                            model.encode_text(
+                                tok([neg[i]["text"] for i in pick]).to(device)
+                            ).float(),
+                            model.encode_image(torch.stack(batch).to(device)).float(),
+                            img_vecs,
+                            base_scores[pick],
+                            a.neg_margin,
+                        )
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -255,6 +364,7 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
                 "epoch": ep,
                 "loss": float(np.mean(losses)),
                 **evaluate(model, vl, device),
+                **neg_metric(),
                 "epoch_s": time.time() - t0,
             }
             history.append(m)
@@ -273,6 +383,7 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
         torch.save(state, out_dir / "model.pt")
         save_finetuned_spec(a.name, base, "model.pt")
         summary = {"name": a.name, "base": base.name, "mode": a.mode, "trainable_params": n_train,
+                   "hard_negatives": {"used": hard, "train": len(neg), "val": len(neg_val)},
                    "before": before, "history": history, "wise_alpha": a.wise_alpha,
                    "mlflow_run_id": run.run_id}  # fmt: skip
         (out_dir / "train_summary.json").write_text(json.dumps(summary, indent=2))
@@ -294,6 +405,11 @@ def main() -> None:
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--weight-decay", type=float, default=0.1)
+    ap.add_argument("--neg-weight", type=float, default=0.5, help="0 ignores 'less like this'")
+    ap.add_argument("--neg-margin", type=float, default=0.05)
+    ap.add_argument("--neg-batch", type=int, default=16)
+    ap.add_argument("--min-negatives", type=int, default=50)
+    ap.add_argument("--min-neg-queries", type=int, default=10)
     ap.add_argument("--wise-alpha", type=float, default=1.0)
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)

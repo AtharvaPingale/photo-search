@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 
@@ -136,3 +137,119 @@ def test_build_pairs_excludes_eval_photos_and_eval_like_feedback(indexed, tmp_pa
         "a red car parked on a street.",
         "It is sunny.",
     ]
+
+
+def test_negative_loss_ignores_a_uniform_shift_and_learns_to_demote():
+    from training.finetune_clip import negative_loss, relative_scores
+
+    torch.manual_seed(0)
+    txt = torch.nn.functional.normalize(torch.randn(4, 16), dim=-1)
+    ref = torch.randn(32, 16)
+    img = (txt + 0.1 * torch.randn(4, 16)).requires_grad_(True)  # rejected, yet very similar
+    base = relative_scores(txt, img, ref).detach()
+    loss = negative_loss(txt, img, ref, base, 0.05)
+    assert loss.item() == pytest.approx(0.05, abs=1e-6)
+
+    # lowering every photo's score alike is not progress
+    def at(*cos: float) -> torch.Tensor:  # unit vectors with these cosines to e0
+        return torch.tensor([[c, (1 - c * c) ** 0.5] for c in cos])
+
+    query = at(1.0)
+    before = relative_scores(query, at(0.8), at(0.2, 0.4))
+    after = relative_scores(query, at(0.5), at(-0.1, 0.1))
+    assert before.item() == pytest.approx(after.item()) == pytest.approx(0.5)
+    opt = torch.optim.SGD([img], lr=0.5)
+    for _ in range(100):
+        opt.zero_grad()
+        negative_loss(txt, img, ref, base, 0.05).backward()
+        opt.step()
+    assert (relative_scores(txt, img, ref) <= base - 0.05 + 1e-3).all()
+
+
+def test_negatives_need_enough_clicks_and_queries():
+    from training.finetune_clip import use_negatives
+
+    rows = [{"text": f"q{i % 10}"} for i in range(50)]
+    assert use_negatives(rows, 0.5, 50, 10)
+    assert not use_negatives(rows[:49], 0.5, 50, 10)
+    assert not use_negatives([{"text": "same"}] * 80, 0.5, 50, 10)
+    assert not use_negatives(rows, 0.0, 50, 10)
+
+
+def test_build_pairs_writes_hard_negatives(indexed, tmp_path, monkeypatch):
+    from training import build_pairs
+
+    with get_conn() as conn:
+        ids = {Path(r["path"]).name: r["id"] for r in conn.execute("SELECT id, path FROM photos")}
+        car, sign = ids["red_car.jpg"], ids["red_sign.jpg"]
+        for query, pid, label in [
+            ("neon sign", car, -1),
+            ("vintage bicycle", sign, 1),
+            ("Vintage  bicycle", sign, -1),  # changed their mind: only this counts
+            ("sailing boat", sign, -1),
+            ("sailing boat", sign, 1),  # and back again
+            ("wooden bridge in 2025", car, -1),  # the date isn't part of what it looks like
+            ("2025", car, -1),  # nothing visual left
+            ("snowy mountain", car, -1),  # an eval query
+        ]:
+            conn.execute(
+                "INSERT INTO feedback (query, photo_id, label) VALUES (%s,%s,%s)",
+                (query, pid, label),
+            )
+        conn.commit()
+    qfile = tmp_path / "q.jsonl"
+    monkeypatch.setattr(dataset, "QUERIES_FILE", qfile)
+    dataset.save_queries(
+        [dataset.EvalQuery(id="q0001", query="snowy mountain", split="test")], qfile
+    )
+    man = build_pairs.build(tmp_path / "out", val_frac=0.0)
+    read = lambda n: [json.loads(x) for x in (tmp_path / "out" / n).read_text().splitlines()]  # noqa: E731
+    neg = {r["text"].lower() for r in read("negatives_train.jsonl")}
+    assert neg == {"neon sign", "vintage bicycle", "wooden bridge"}
+    assert [r["text"] for r in read("train.jsonl") if r["source"] == "feedback"] == ["sailing boat"]
+    assert man["dropped"]["negative_filter_only_query"] == 1
+    assert man["dropped"]["feedback_dropped_eval_like"] == 1
+    assert man["n_negatives_train"] == 3 and man["n_negative_queries_train"] == 3
+    # held out: with everything in validation, nothing is left to train on
+    man = build_pairs.build(tmp_path / "out", val_frac=1.0)
+    assert (man["n_negatives_train"], man["n_negatives_val"]) == (0, 3)
+
+
+@pytest.mark.parametrize("min_negatives,used", [(4, True), (50, False)])
+def test_training_run_with_negatives(tmp_path, monkeypatch, min_negatives, used):
+    """The whole loop on a randomly initialised CLIP: no download, a few seconds."""
+    import argparse
+
+    import open_clip
+
+    from training import finetune_clip
+
+    real = open_clip.create_model_and_transforms
+    monkeypatch.setattr(
+        open_clip, "create_model_and_transforms", lambda arch, **_: real(arch, pretrained=None)
+    )
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(finetune_clip, "save_finetuned_spec", lambda *_: None)
+    saved: list[dict] = []  # a real save writes hundreds of MB into the temp folder
+    monkeypatch.setattr(torch, "save", lambda state, _: saved.append(state))
+    models = tmp_path / "models"
+    monkeypatch.setattr(
+        finetune_clip, "get_settings", lambda: argparse.Namespace(models_dir=models)
+    )
+    rows = []
+    for i, colour in enumerate([(200, 0, 0), (0, 200, 0), (0, 0, 200), (200, 200, 0)]):
+        make_photo(tmp_path / f"{i}.jpg", colour)
+        rows.append({"image": str(tmp_path / f"{i}.jpg"), "text": f"thing {i}"})
+    for name in ("train", "val", "negatives_train", "negatives_val"):
+        (tmp_path / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    a = argparse.Namespace(
+        name="t", base="openclip-vitb32", data=tmp_path, mode="lora", rank=2, lora_alpha=4.0,
+        unfreeze=1, epochs=1, batch_size=4, lr=1e-4, weight_decay=0.1, wise_alpha=1.0, workers=0,
+        seed=0, no_mlflow=True, neg_weight=0.5, neg_margin=0.05, neg_batch=3,
+        min_negatives=min_negatives, min_neg_queries=2,
+    )  # fmt: skip
+    out = finetune_clip.train(a)
+    assert saved and "visual.proj" in saved[0]
+    assert out["hard_negatives"] == {"used": used, "train": 4, "val": 4}
+    assert 0 <= out["history"][0]["neg_percentile"] <= 1 and "neg_percentile" in out["before"]
+    assert np.isfinite(out["history"][0]["loss"])
