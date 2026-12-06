@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api";
+import { HealthPanel } from "../components/HealthPanel";
 import { formatDate } from "../format";
 
 export function SettingsPage({ authRequired }: { authRequired: boolean }) {
@@ -42,6 +43,7 @@ export function SettingsPage({ authRequired }: { authRequired: boolean }) {
           </dd>
         </dl>
       )}
+      <HealthPanel />
       {!standalone && (
         <section className="card">
           <h3>Install on your phone</h3>

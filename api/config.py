@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     data_dir: Path = ROOT / "data"
     backups_dir: Path = ROOT / "backups"
     backup_keep_days: int = 14
+    backup_stale_hours: float = (
+        36  # the health page warns when the newest backup is older than this
+    )
 
     # library
     photo_roots: list[Path] = Field(default_factory=list)

@@ -248,6 +248,8 @@ docker compose exec api photo-search repair       # thumbnails
 
 Thumbnails, frames and face crops are stored relative to the data directory, so only the originals' paths ever need `relink`.
 
+**Health.** Library (Settings) has a Health panel, also at `GET /api/health/details` (needs the token like the rest of the API). It shows how many photos still lack each stage (thumbnails, embeddings, captions for the configured model, OCR, faces in opted-in folders, video, quality), unreadable photos with their errors, Redis queue depth and workers, disk and database size, and the age of the newest backup. It warns when a queue has jobs but no worker, when jobs have failed, when the newest backup is older than `PS_BACKUP_STALE_HOURS` (36), or when the data disk is nearly full. Redis being down is shown as information, since indexing with `photo-search index` doesn't need it. Every section fails independently, so one broken probe doesn't blank the panel.
+
 ## Scale
 
 `make load-test` inserts 100,000 synthetic photos (random unit-norm 512-d embeddings, plausible metadata) into a separate schema and measures insert time, HNSW build time, storage and query latency through the real code path (CLIP text encoder + the engine's SQL, with and without filters).

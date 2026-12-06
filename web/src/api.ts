@@ -153,6 +153,40 @@ export type QualityStats = {
   head: { model: string; use_embedding: boolean; n_sets: number; cv_top1: number; trained_at: string } | null;
 };
 
+export type HealthStage = {
+  key: string;
+  label: string;
+  enabled: boolean;
+  total: number;
+  done: number;
+  pending: number;
+  pct: number;
+  hint: string;
+};
+export type HealthAlert = { level: "problem" | "warn" | "info"; key: string; message: string };
+type Probe<T> = T | { error: string }; // a section that could not be read says so instead of failing the page
+export type HealthReport = {
+  generated_at: string;
+  image_model: string;
+  status: "ok" | "warn" | "problem";
+  alerts: HealthAlert[];
+  stages: Probe<HealthStage[]>;
+  errors: Probe<{ count: number; top: { error: string; n: number }[] }>;
+  database: Probe<{ bytes: number; tables: { name: string; bytes: number }[] }>;
+  queue:
+    | { available: true; queues: { name: string; queued: number; running: number; failed: number; workers: number }[] }
+    | { available: false; error?: string };
+  disk: Probe<{ path: string; total: number; used: number; free: number; free_pct: number }>;
+  data: Probe<{ computing: boolean; dirs: Record<string, number>; total: number; computed_at?: string }>;
+  backups: Probe<{
+    dir: string;
+    exists: boolean;
+    count: number;
+    total_mb: number;
+    newest: { name: string; mb: number; at: string; age_hours: number } | null;
+  }>;
+};
+
 export type MemoryYear = {
   year: number;
   years_ago: number;
@@ -283,6 +317,7 @@ export const api = {
     request<(GridPhoto & { id: string })[]>("POST", `/api/photos/browse?${qs({ limit, offset })}`, filters),
   photo: (id: string) => request<PhotoDetails>("GET", `/api/photos/${id}`),
   stats: () => request<Record<string, unknown>>("GET", "/api/stats"),
+  health: () => request<HealthReport>("GET", "/api/health/details"),
   vocab: () => request<{ cameras: string[]; lenses: string[]; places: string[]; people: string[] }>("GET", "/api/vocab"),
 
   people: () => request<Person[]>("GET", "/api/people"),

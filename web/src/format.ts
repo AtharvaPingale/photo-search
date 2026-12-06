@@ -72,3 +72,27 @@ export function formatTs(seconds: number): string {
   const s = Math.floor(seconds % 60);
   return `${m}:${String(s).padStart(2, "0")}`;
 }
+
+/** 1536 -> "1.5 KB". Binary units, one decimal under 100. */
+export function fmtBytes(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return "–";
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let i = 0;
+  // Math.round(n) >= 1024 catches 1023.9 KB, which would otherwise print as "1024 KB"
+  while ((n >= 1024 || Math.round(n) >= 1024) && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${i === 0 || n >= 100 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}
+
+/** Age in hours as a short phrase: "5 min", "1 hour", "3 hours", "2 days". */
+export function fmtAge(hours: number): string {
+  if (!Number.isFinite(hours) || hours < 0) return "–";
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min`;
+  if (hours < 48) {
+    const h = Math.round(hours);
+    return `${h} ${h === 1 ? "hour" : "hours"}`;
+  }
+  return `${Math.round(hours / 24)} days`;
+}

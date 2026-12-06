@@ -31,6 +31,7 @@ from api.routes import (
     photos,
     quality,
     search,
+    system,
     trash,
 )
 
@@ -75,7 +76,19 @@ def create_app() -> FastAPI:
         allow_credentials=True,
     )
     app.include_router(auth_router, prefix="/api")
-    for r in (search, photos, people, albums, organize, labels, agent, quality, trash, memories):
+    for r in (
+        search,
+        photos,
+        people,
+        albums,
+        organize,
+        labels,
+        agent,
+        quality,
+        trash,
+        memories,
+        system,
+    ):
         app.include_router(r.router, prefix="/api")
 
     @app.get("/api/health")

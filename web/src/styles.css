@@ -259,3 +259,20 @@ th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--bg3)
 .crop-bar button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
 .crop-hint, .crop-error { flex-basis: 100%; text-align: center; font-size: 0.8rem; text-shadow: 0 1px 3px #000; }
 .crop-error { color: #ff8a8a; }
+
+/* health panel */
+.health h4 { margin: 16px 0 6px; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.pill { font-size: 0.72rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; margin-left: 6px; vertical-align: middle; background: var(--bg3); }
+.pill.ok { color: var(--ok); } .pill.warn { color: #9a6700; background: #fff4d6; } .pill.problem { color: var(--danger); }
+.alerts { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; }
+.alerts li { padding: 7px 10px; border-radius: 8px; background: var(--bg3); border-left: 3px solid var(--muted); }
+.alerts li.warn { border-left-color: var(--accent2); } .alerts li.problem { border-left-color: var(--danger); }
+.alerts li.info { color: var(--muted); }
+.stage { margin: 8px 0; } .stage.off { opacity: 0.5; }
+.stage-head { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
+.bar { height: 6px; background: var(--bg3); border-radius: 4px; overflow: hidden; margin-top: 3px; }
+.bar > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.4s; }
+.bar > div.full { background: var(--ok); } .bar > div.low { background: var(--danger); }
+.queue { border-collapse: collapse; width: 100%; } .queue th, .queue td { text-align: right; padding: 3px 8px; }
+.queue th:first-child, .queue thead th { text-align: left; font-weight: 500; color: var(--muted); } .queue td { font-variant-numeric: tabular-nums; }
+.queue tr.bad td, .queue tr.bad th { color: var(--danger); } .warnText { color: var(--accent2); }

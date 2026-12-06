@@ -45,6 +45,31 @@ class Captioner(Protocol):
     def caption(self, images: list[Image.Image]) -> list[str]: ...
 
 
+def caption_label(kind: str, model_id: str) -> str:
+    """The `captions.model` value for a local captioner. Shared with the health page, which needs
+    the name of the configured model without loading it."""
+    return f"{kind}:{model_id.split('/')[-1]}"
+
+
+QWEN_DEFAULT = "Qwen/Qwen2-VL-2B-Instruct"
+
+
+def qwen_model_id(caption_model: str) -> str:
+    return caption_model if "qwen" in caption_model.lower() else QWEN_DEFAULT
+
+
+def configured_caption_name() -> str | None:
+    """The model name captions are stored under for the current settings (None: captioning is off)."""
+    s = get_settings()
+    if s.caption_backend == "none":
+        return None
+    if s.caption_backend == "florence2":
+        return caption_label("florence2", s.caption_model)
+    if s.caption_backend == "qwen2vl":
+        return caption_label("qwen2vl", qwen_model_id(s.caption_model))
+    return f"anthropic:{s.anthropic_model}"
+
+
 class Florence2Captioner:
     TASK = "<MORE_DETAILED_CAPTION>"
 
@@ -52,7 +77,7 @@ class Florence2Captioner:
         import torch
         from transformers import AutoProcessor, Florence2ForConditionalGeneration
 
-        self.name = f"florence2:{model_id.split('/')[-1]}"
+        self.name = caption_label("florence2", model_id)
         self.device = get_device()
         self.dtype = torch.float16 if self.device == "cuda" else torch.float32
         model: Any = Florence2ForConditionalGeneration.from_pretrained(model_id, dtype=self.dtype)
@@ -80,7 +105,7 @@ class Qwen2VLCaptioner:
         import torch
         from transformers import AutoProcessor, Qwen2VLForConditionalGeneration
 
-        self.name = f"qwen2vl:{model_id.split('/')[-1]}"
+        self.name = caption_label("qwen2vl", model_id)
         self.device = get_device()
         dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
         model: Any = Qwen2VLForConditionalGeneration.from_pretrained(model_id, dtype=dtype)
@@ -183,12 +208,7 @@ def get_captioner() -> Captioner | None:
             if s.caption_backend == "florence2":
                 _captioner = Florence2Captioner(s.caption_model)
             elif s.caption_backend == "qwen2vl":
-                model = (
-                    s.caption_model
-                    if "qwen" in s.caption_model.lower()
-                    else "Qwen/Qwen2-VL-2B-Instruct"
-                )
-                _captioner = Qwen2VLCaptioner(model)
+                _captioner = Qwen2VLCaptioner(qwen_model_id(s.caption_model))
             elif s.caption_backend == "anthropic":
                 _captioner = AnthropicCaptioner()
         return _captioner
