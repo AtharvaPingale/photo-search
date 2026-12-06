@@ -7,6 +7,7 @@ import { LabelBest } from "./LabelBest";
 import { TrashList } from "./TrashList";
 import { formatDate } from "../format";
 import { navigate, type Route } from "../router";
+import { startRegionSearch } from "../regionSearch";
 
 export function AlbumsPage({ route }: { route: Route }) {
   return route.path[1] ? <AlbumDetail id={route.path[1]} /> : <AlbumList />;
@@ -56,7 +57,7 @@ function AlbumDetail({ id }: { id: string }) {
       </header>
       {album?.summary && <p className="muted">{album.summary}</p>}
       <PhotoGrid photos={photos} onOpen={setOpen} loading={album === null} />
-      {open !== null && <Lightbox items={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+      {open !== null && <Lightbox items={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)} onRegionSearch={startRegionSearch} />}
     </div>
   );
 }

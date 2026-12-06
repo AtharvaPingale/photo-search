@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { api, type AgentAnswer } from "../api";
 import { Lightbox } from "../components/Lightbox";
+import { startRegionSearch } from "../regionSearch";
 
 const EXAMPLES = [
   "What was my most photographed city in 2025?",
@@ -93,6 +94,7 @@ export function AskPage() {
           index={open.i}
           onIndex={(i) => setOpen({ a: open.a, i })}
           onClose={() => setOpen(null)}
+          onRegionSearch={startRegionSearch}
         />
       )}
     </div>

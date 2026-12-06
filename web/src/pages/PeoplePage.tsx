@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Face, type Person } from "../api";
 import { Lightbox } from "../components/Lightbox";
 import { navigate, type Route } from "../router";
+import { startRegionSearch } from "../regionSearch";
 
 export function PeoplePage({ route }: { route: Route }) {
   const id = route.path[1];
@@ -188,7 +189,7 @@ function PersonDetail({ clusterId }: { clusterId: number }) {
         ))}
       </div>
       {open !== null && faces && (
-        <Lightbox items={faces.map((f) => ({ photo_id: f.photo_id }))} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
+        <Lightbox items={faces.map((f) => ({ photo_id: f.photo_id }))} index={open} onIndex={setOpen} onClose={() => setOpen(null)} onRegionSearch={startRegionSearch} />
       )}
     </div>
   );

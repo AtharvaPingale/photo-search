@@ -8,6 +8,7 @@ import { PhotoGrid } from "../components/PhotoGrid";
 import { SearchBar } from "../components/SearchBar";
 import { isEmptyFilters } from "../format";
 import { useInfinite } from "../hooks/useInfinite";
+import { takeRegionSearch } from "../regionSearch";
 import { navigate, type Route } from "../router";
 
 const PAGE = 60;
@@ -62,6 +63,26 @@ export function SearchPage({ route }: { route: Route }) {
   useEffect(() => setMeta({ resp: null }), [key]);
   const { items, loading, done, error, sentinel } = useInfinite<Hit>(key, fetchPage, PAGE);
 
+  const imageSearch = async (file: File, label = file.name) => {
+    setImageName(label);
+    try {
+      const r = await api.searchByImage(file);
+      setImageResult(r);
+      setMeta({ resp: r });
+    } catch {
+      setImageResult(null);
+    }
+  };
+
+  // arrived from a lightbox on another page with a cropped region to search for
+  const region = route.params.get("region");
+  useEffect(() => {
+    if (!region) return;
+    const file = takeRegionSearch();
+    navigate("search", {}, true); // drop the one-shot param
+    if (file) void imageSearch(file, "the region you selected");
+  }, [region]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const search = (text: string) => {
     setOverride(null);
     setPos([]);
@@ -96,16 +117,7 @@ export function SearchPage({ route }: { route: Route }) {
           value={q}
           busy={loading && items.length === 0}
           onSearch={search}
-          onImage={async (file) => {
-            setImageName(file.name);
-            try {
-              const r = await api.searchByImage(file);
-              setImageResult(r);
-              setMeta({ resp: r });
-            } catch {
-              setImageResult(null);
-            }
-          }}
+          onImage={(file) => void imageSearch(file)}
         />
         {mode === "text" && shownFilters && (
           <FilterChips
@@ -154,6 +166,10 @@ export function SearchPage({ route }: { route: Route }) {
           index={open}
           onIndex={setOpen}
           onClose={() => setOpen(null)}
+          onRegionSearch={(file) => {
+            setOpen(null);
+            void imageSearch(file, "the region you selected");
+          }}
           onMoreLike={mode === "text" ? (id) => feedback(id, 1) : undefined}
           onLessLike={mode === "text" ? (id) => feedback(id, -1) : undefined}
           onSimilar={(id) => {

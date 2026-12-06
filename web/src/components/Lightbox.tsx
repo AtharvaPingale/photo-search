@@ -4,6 +4,7 @@ import { api, photoUrls, type PhotoDetails } from "../api";
 import { formatDate, formatTs } from "../format";
 import { downloadPhoto, sharePhoto } from "../share";
 import { Icon } from "./Icon";
+import { RegionCrop } from "./RegionCrop";
 
 export type LightboxItem = {
   photo_id: string;
@@ -23,17 +24,21 @@ type Props = {
   onLessLike?: (id: string) => void;
   onSimilar?: (id: string) => void;
   onNearEnd?: () => void;
+  /** shows a Region button: crop part of the photo and search for what looks like it */
+  onRegionSearch?: (file: File) => void;
 };
 
 const SWIPE_PX = 60;
 
-export function Lightbox({ items, index, onIndex, onClose, onMoreLike, onLessLike, onSimilar, onNearEnd }: Props) {
+export function Lightbox({ items, index, onIndex, onClose, onMoreLike, onLessLike, onSimilar, onNearEnd, onRegionSearch }: Props) {
   const item = items[index];
   const [dx, setDx] = useState(0);
   const [info, setInfo] = useState(false);
   const [details, setDetails] = useState<PhotoDetails | null>(null);
   const [fullRes, setFullRes] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [crop, setCrop] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
   const start = useRef<{ x: number; y: number; t: number } | null>(null);
 
   const go = useCallback(
@@ -52,11 +57,15 @@ export function Lightbox({ items, index, onIndex, onClose, onMoreLike, onLessLik
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
-      else if (e.key === "Escape") onClose();
+      else if (e.key === "Escape") {
+        if (crop) setCrop(false); // the first Escape leaves crop mode, the second closes
+        else onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, onClose]);
+  }, [go, onClose, crop]);
+
 
   // Lock page scroll while open; the phone's Back gesture closes the lightbox
   // instead of leaving the page. Runs once: re-running would push/pop history.
@@ -86,6 +95,9 @@ export function Lightbox({ items, index, onIndex, onClose, onMoreLike, onLessLik
       if (n) new Image().src = n.display_url ?? photoUrls(n.photo_id).display;
     }
   }, [index, items]);
+
+  // a crop box belongs to one rendition of one photo: switching either invalidates it
+  useEffect(() => setCrop(false), [item?.photo_id, fullRes]);
 
   if (!item) return null;
   const src = fullRes ? photoUrls(item.photo_id).original : (item.display_url ?? photoUrls(item.photo_id).display);
@@ -148,14 +160,27 @@ export function Lightbox({ items, index, onIndex, onClose, onMoreLike, onLessLik
             poster={item.display_url}
           />
         ) : (
-          <img key={src} src={src} alt={item.caption ?? ""} onDoubleClick={() => setFullRes(true)} />
+          <img ref={imgRef} key={src} src={src} alt={item.caption ?? ""} onDoubleClick={() => setFullRes(true)} />
         )}
-        <button className="lb-nav prev" onClick={() => go(-1)} disabled={index === 0} aria-label="previous">
-          <Icon name="left" size={28} />
-        </button>
-        <button className="lb-nav next" onClick={() => go(1)} disabled={index >= items.length - 1} aria-label="next">
-          <Icon name="right" size={28} />
-        </button>
+        {crop && onRegionSearch ? (
+          <RegionCrop
+            imgRef={imgRef}
+            onCancel={() => setCrop(false)}
+            onSearch={(f) => {
+              setCrop(false);
+              onRegionSearch(f);
+            }}
+          />
+        ) : (
+          <>
+            <button className="lb-nav prev" onClick={() => go(-1)} disabled={index === 0} aria-label="previous">
+              <Icon name="left" size={28} />
+            </button>
+            <button className="lb-nav next" onClick={() => go(1)} disabled={index >= items.length - 1} aria-label="next">
+              <Icon name="right" size={28} />
+            </button>
+          </>
+        )}
       </div>
 
       {info && (
@@ -182,6 +207,11 @@ export function Lightbox({ items, index, onIndex, onClose, onMoreLike, onLessLik
         {onSimilar && (
           <button onClick={() => onSimilar(item.photo_id)} title="Find similar photos">
             <Icon name="similar" /><span>Similar</span>
+          </button>
+        )}
+        {onRegionSearch && !item.is_video_frame && (
+          <button onClick={() => setCrop(true)} title="Search for part of this photo">
+            <Icon name="crop" /><span>Region</span>
           </button>
         )}
         {!item.is_video_frame && !fullRes && (

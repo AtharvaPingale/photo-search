@@ -105,7 +105,7 @@ The pairing link carries the token in the URL fragment (never sent to the server
 - **Filters first.** Filters are SQL `WHERE` clauses with bound parameters. When they select fewer than 20k photos the ranking is an exact scan (a few ms, and it never loses results to HNSW post-filtering); otherwise the per-model HNSW index is used.
 - **Fallback.** If filters match nothing, the search reruns as pure semantic search on the full query and the UI says so.
 - **Editable chips.** What the parser extracted shows up as chips; tap to edit or remove, and the search reruns with your filters.
-- **Search by example / relevance feedback.** "Similar" searches by a photo's embedding; upload a photo to search with it. 👍/👎 in the lightbox apply Rocchio feedback to the query vector and are logged (they later become fine-tuning pairs).
+- **Search by example / relevance feedback.** "Similar" searches by a photo's embedding; upload a photo to search with it. **Region** (lightbox) lets you drag a box over part of a photo, say one person or one object in a crowded frame, and finds photos like just that part: the crop is made in your browser and sent as an uploaded image, so there is no separate endpoint. 👍/👎 in the lightbox apply Rocchio feedback to the query vector and are logged (they later become fine-tuning pairs).
 - **Latency.** Warm CLIP text encoding is ~5 ms on GPU (~20 ms CPU); retrieval SQL is a few ms at 50k photos. The LLM parser adds ~2 s with a local 14B model, which is why it only runs when the rules leave metadata cues unexplained (7 of 62 parser-eval queries); measured end to end on the demo library, typical searches take 20-40 ms warm.
 
 ## Evaluation

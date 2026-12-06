@@ -246,3 +246,16 @@ th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--bg3)
 .memory-trip { flex: 0 0 auto; display: flex; gap: 10px; align-items: center; text-align: left; background: var(--bg2); border: 0; border-radius: var(--radius); padding: 6px 12px 6px 6px; max-width: 320px; }
 .memory-trip img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
 .memory-trip span { display: flex; flex-direction: column; }
+
+/* region search: crop box over the lightbox image */
+.crop-layer { position: absolute; touch-action: none; z-index: 2; }
+.crop-dim { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.crop-box { position: absolute; pointer-events: auto; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); cursor: move; box-sizing: border-box; }
+.crop-handle { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; cursor: nwse-resize; }
+.crop-handle::after { content: ""; position: absolute; inset: 11px; background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.crop-handle[data-kind="ne"], .crop-handle[data-kind="sw"] { cursor: nesw-resize; }
+.crop-bar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3; display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.crop-bar button { background: rgba(0, 0, 0, 0.7); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 10px; padding: 8px 14px; }
+.crop-bar button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.crop-hint, .crop-error { flex-basis: 100%; text-align: center; font-size: 0.8rem; text-shadow: 0 1px 3px #000; }
+.crop-error { color: #ff8a8a; }

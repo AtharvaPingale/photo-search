@@ -4,6 +4,7 @@ import { api, type Memories as MemoriesData, type MemoryYear } from "../api";
 import { formatDate } from "../format";
 import { navigate } from "../router";
 import { Lightbox } from "./Lightbox";
+import { startRegionSearch } from "../regionSearch";
 
 const SHOWN = 3;
 
@@ -76,6 +77,7 @@ export function Memories() {
           index={open.i}
           onIndex={(i) => setOpen({ year: open.year, i })}
           onClose={() => setOpen(null)}
+          onRegionSearch={startRegionSearch}
         />
       )}
     </section>
