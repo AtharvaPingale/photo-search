@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
+
+import numpy as np
 
 from api.agent import graph, tools
 from api.db.session import get_conn
@@ -118,3 +121,56 @@ def test_inline_citations_are_harvested_and_checked(indexed, monkeypatch):
     graph._graph = None
     ans = graph.run_agent("most photographed city?")
     assert len(ans.evidence) == 1 and ans.grounded
+
+
+def _people_in_photos(layout: dict[str, list[str]]) -> None:
+    """name -> file names that person appears in. Faces are inserted directly."""
+    with get_conn() as conn:
+        photos = {
+            Path(r["path"]).name: r["id"] for r in conn.execute("SELECT id, path FROM photos")
+        }
+        names = list(photos)
+        for cluster, (person, picks) in enumerate(layout.items()):
+            conn.execute(
+                "INSERT INTO people (cluster_id, name, aliases, hidden) VALUES (%s, %s, %s, %s)",
+                (cluster, person, ["me"] if person == "Atharva" else [], person == "Ex"),
+            )
+            for i in picks:
+                conn.execute(
+                    "INSERT INTO faces (id, photo_id, bbox, embedding, cluster_id) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (uuid.uuid4(), photos[names[int(i)]], [0, 0, 9, 9], np.ones(512), cluster),
+                )
+
+
+def test_co_occurrence_and_per_person_counts(indexed):
+    _people_in_photos({"Atharva": "0123", "Priya": "012", "Rohan": "3", "Ex": "0123"})
+    for who in ("Atharva", "me"):
+        res, ids = tools.run_tool(
+            "metadata_query", {"template": "co_occurrence", "params": {"person": who}}
+        )
+        assert res["photos_of_person"] == 4
+        assert [(g["name"], g["photos_together"]) for g in res["appears_with"]] == [
+            ("Priya", 3),
+            ("Rohan", 1),
+        ]
+        assert len(ids) == 2
+    res, _ = tools.run_tool("aggregate", {"group_by": "person"})
+    assert {g["value"]: g["count"] for g in res["groups"]} == {
+        "Atharva": 4,
+        "Priya": 3,
+        "Rohan": 1,
+    }
+    res, _ = tools.run_tool(
+        "metadata_query", {"template": "co_occurrence", "params": {"person": "Nobody"}}
+    )
+    assert "no person" in res["error"]
+
+
+def test_make_qa_asks_relationship_questions(indexed, tmp_path):
+    from eval.agent_eval import make_qa
+
+    _people_in_photos({"Atharva": "0123", "Priya": "012", "Rohan": "3"})
+    qa = {q["question"]: q["expected"] for q in make_qa(tmp_path / "qa.jsonl")}
+    assert qa["Who do I photograph most together with Atharva?"] == "Priya"
+    assert "When was the first photo of Priya?" in qa

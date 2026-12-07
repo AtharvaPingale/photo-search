@@ -167,6 +167,22 @@ def make_qa(path: Path = QA_FILE) -> list[dict[str, Any]]:
                 g[0]["value"],
                 {"tool": "aggregate", "person": p},
             )
+    for p in people[:5]:
+        res, _ = run_tool("metadata_query", {"template": "first_and_last", "params": {"person": p}})
+        if res.get("first"):
+            add(
+                f"When was the first photo of {p}?",
+                res["first"]["taken_at"][:10],
+                {"tool": "first_and_last", "person": p},
+            )
+        res, _ = run_tool("metadata_query", {"template": "co_occurrence", "params": {"person": p}})
+        g = res.get("appears_with", [])
+        if g and (len(g) == 1 or g[0]["photos_together"] > g[1]["photos_together"]):
+            add(
+                f"Who do I photograph most together with {p}?",
+                g[0]["name"],
+                {"tool": "co_occurrence", "person": p},
+            )
     lenses = run_tool("aggregate", {"group_by": "lens", "top_n": 2})[0].get("groups", [])
     if lenses and (len(lenses) == 1 or lenses[0]["count"] > lenses[1]["count"]):
         add(
@@ -181,7 +197,9 @@ def make_qa(path: Path = QA_FILE) -> list[dict[str, Any]]:
     manual = [q for q in existing if q.get("kind") == "freeform" or q.get("manual")]
     for i, q in enumerate(manual):
         q["id"] = f"m{i + 1:03d}"
-    all_q = qa[:50] + manual
+    relationship = [q for q in qa if q["source"]["tool"] == "co_occurrence"]
+    others = [q for q in qa if q not in relationship]
+    all_q = others[: 50 - len(relationship)] + relationship + manual
     path.write_text("".join(json.dumps(q) + "\n" for q in all_q))
     return all_q
 

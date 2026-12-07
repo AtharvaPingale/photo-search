@@ -107,6 +107,12 @@ class FirstLast(BaseModel):
     person: str | None = None
 
 
+class CoOccurrence(DateRange):
+    person: str
+    place: str | None = None
+    limit: int = Field(10, ge=1, le=MAX_PHOTOS)
+
+
 class OnDate(BaseModel):
     day: date
 
@@ -166,6 +172,51 @@ def _t_first_last(p: FirstLast) -> dict[str, Any]:
     }
 
 
+# one row per photo and named person in it, however many of their face groups matched
+PHOTO_PEOPLE = (
+    "SELECT DISTINCT f.photo_id, pe.name FROM faces f JOIN people pe ON pe.cluster_id = f.cluster_id "
+    "WHERE pe.name IS NOT NULL AND NOT pe.hidden"
+)
+
+
+def _t_co_occurrence(p: CoOccurrence) -> dict[str, Any]:
+    with get_conn() as conn:
+        # the names this person goes by, so "me" doesn't list yourself as your companion
+        names = [
+            r["name"]
+            for r in conn.execute(
+                "SELECT DISTINCT lower(name) AS name FROM people WHERE name IS NOT NULL AND "
+                "(lower(name) = lower(%(q)s) OR EXISTS "
+                "(SELECT 1 FROM unnest(aliases) a WHERE lower(a) = lower(%(q)s)))",
+                {"q": p.person.strip()},
+            )
+        ]
+        if not names:
+            return {"error": f"no person called {p.person!r}; see library_overview.named_people"}
+        where, params = to_sql(_filters(p))
+        base = f"FROM photos p WHERE p.media_type = 'image' AND NOT p.is_video_frame {where}"
+        total = one(conn, f"SELECT count(*) AS n {base}", params)["n"]
+        rows = conn.execute(
+            f"""
+            SELECT who.name, count(*) AS n,
+                   (array_agg(t.id ORDER BY t.sharpness DESC NULLS LAST, t.id))[1] AS example
+            FROM (SELECT p.id, p.sharpness {base}) t
+            JOIN ({PHOTO_PEOPLE}) who ON who.photo_id = t.id
+            WHERE NOT lower(who.name) = ANY(%(self)s)
+            GROUP BY who.name ORDER BY n DESC, who.name LIMIT %(lim)s
+            """,
+            {**params, "self": names, "lim": p.limit},
+        ).fetchall()
+    return {
+        "person": p.person,
+        "photos_of_person": total,
+        "appears_with": [
+            {"name": r["name"], "photos_together": r["n"], "example_photo_id": str(r["example"])}
+            for r in rows
+        ],
+    }
+
+
 def _t_on_date(p: OnDate) -> dict[str, Any]:
     return _t_photos_in_range(PhotosInRange(date_from=p.day, date_to=p.day))
 
@@ -211,6 +262,7 @@ def _t_library(_: Library) -> dict[str, Any]:
 TEMPLATES: dict[str, tuple[type[BaseModel], Any, str]] = {
     "photos_in_range": (PhotosInRange, _t_photos_in_range, "Photos matching date range / place / camera / lens / person, newest first, with a total count."),
     "first_and_last": (FirstLast, _t_first_last, "The first and the most recent photo matching place / camera / lens / person."),
+    "co_occurrence": (CoOccurrence, _t_co_occurrence, "Which other named people appear in photos with `person`, most often first."),
     "photos_on_date": (OnDate, _t_on_date, "Photos taken on one day."),
     "albums_in_range": (Albums, _t_albums, "Auto albums (trips and events) overlapping a date range, with ids usable as filters.album_id."),
     "library_overview": (Library, _t_library, "Library size, date span, number of places and cameras, named people."),
@@ -219,7 +271,12 @@ TEMPLATES: dict[str, tuple[type[BaseModel], Any, str]] = {
 
 class MetadataQueryArgs(BaseModel):
     template: Literal[
-        "photos_in_range", "first_and_last", "photos_on_date", "albums_in_range", "library_overview"
+        "photos_in_range",
+        "first_and_last",
+        "co_occurrence",
+        "photos_on_date",
+        "albums_in_range",
+        "library_overview",
     ]
     params: dict[str, Any] = Field(default_factory=dict)
 
@@ -243,7 +300,7 @@ GROUP_BY: dict[str, str] = {
     "hour": "EXTRACT(HOUR FROM p.taken_at)::int::text",
     "focal_length": "round(p.focal_length)::int::text",
     "aperture": "p.aperture::text",
-    "person": "(SELECT string_agg(DISTINCT pe.name, ', ') FROM faces f JOIN people pe ON pe.cluster_id = f.cluster_id WHERE f.photo_id = p.id AND pe.name IS NOT NULL)",
+    "person": "who.name",  # joined in: a photo of two people counts once for each
 }
 
 
@@ -269,11 +326,12 @@ class AggregateArgs(BaseModel):
 def aggregate(args: AggregateArgs) -> dict[str, Any]:
     expr = GROUP_BY[args.group_by]
     where, params = to_sql(args.filters)
+    join = f"JOIN ({PHOTO_PEOPLE}) who ON who.photo_id = p.id" if args.group_by == "person" else ""
     with get_conn() as conn:
         rows = conn.execute(
             f"""
             SELECT g AS value, count(*) AS n, (array_agg(id ORDER BY sharpness DESC NULLS LAST))[1] AS example
-            FROM (SELECT p.id, p.sharpness, {expr} AS g FROM photos p
+            FROM (SELECT p.id, p.sharpness, {expr} AS g FROM photos p {join}
                   WHERE p.media_type = 'image' AND NOT p.is_video_frame {where}) t
             WHERE g IS NOT NULL GROUP BY g ORDER BY n DESC, g LIMIT %(top)s
             """,

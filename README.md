@@ -221,6 +221,8 @@ Arguments are pydantic-validated before touching SQL; values are bound parameter
 
 `python -m eval.agent_eval make_qa` generates short-answer questions whose ground truth comes from your library via the same safe templates (not via the agent), e.g. "Which city did I photograph most in 2025?"; add free-form ones by hand. `make agent-eval` scores correctness (string match + LLM judge), groundedness, hallucinated citations and tool calls per answer; `python -m eval.agent_eval rate` collects your own grades so the report can show judge-vs-human agreement and Cohen's kappa.
 
+It can also answer relationship questions: "who do I photograph most with Priya?" and "when was the first photo of Rohan?". Hidden people are left out of per-person counts. `make_qa` generates both kinds from your named faces.
+
 ## Fine-tuning CLIP on your library
 
 ```bash

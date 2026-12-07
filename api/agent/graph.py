@@ -36,6 +36,8 @@ Today is {today}.
 - Use tools to find facts; never guess dates, places, counts or which photos exist.
 - Prefer aggregate for counts / "most" questions, metadata_query for dates and ranges,
   semantic_search for what photos show. Use filters instead of stuffing metadata into queries.
+- "Who is X with most" -> metadata_query co_occurrence. "First/last photo of X" -> first_and_last
+  with params.person. "me" works as a person if the user set that alias.
 - For "last"/"most recent" use semantic_search with sort="newest" or metadata_query first_and_last.
 - For per-trip questions, list albums_in_range first, then search within each album via filters.album_id.
 - Stop calling tools once you can answer. If the library can't answer the question, say so."""
