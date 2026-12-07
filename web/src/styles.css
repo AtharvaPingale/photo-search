@@ -171,6 +171,9 @@ main { padding: 0 12px calc(var(--nav-h) + var(--safe-b) + 16px); max-width: 150
 .person .muted { display: flex; justify-content: space-between; align-items: center; }
 .select-box { display: flex; align-items: center; gap: 4px; }
 .name-input { width: 100%; background: var(--bg3); }
+.suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.suggestion-faces { display: flex; gap: 2px; padding: 0; border: 0; background: none; }
+.suggestion-faces img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
 .face-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
 .face { position: relative; }
 .face > button:first-child { padding: 0; border: 3px solid transparent; border-radius: 10px; overflow: hidden; background: none; width: 100%; }

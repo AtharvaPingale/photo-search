@@ -208,7 +208,11 @@ def cluster_faces(min_cluster_size: int = 4, min_samples: int | None = 3) -> dic
         if lab >= 0:
             groups.setdefault(int(lab), []).append(fid)
     used: set[int] = set()
-    next_id = max([c for c in old.values() if c is not None] + [-1]) + 1
+    # past every id in use, including named people with no faces left: reusing one of
+    # those would hand their name to a stranger
+    with get_conn() as conn:
+        taken = [r["cluster_id"] for r in conn.execute("SELECT cluster_id FROM people")]
+    next_id = max([c for c in old.values() if c is not None] + taken + [-1]) + 1
     new_assign: dict[uuid.UUID, int | None] = {fid: None for fid in ids}
     for _, members in sorted(groups.items(), key=lambda kv: -len(kv[1])):
         votes = Counter(old[m] for m in members if old[m] is not None)
@@ -278,6 +282,13 @@ def merge_clusters(sources: list[int], target: int) -> int:
                      ORDER BY name NULLS LAST LIMIT 1) s
                WHERE t.cluster_id = %s""",
             (sources, target),
+        )
+        # "that isn't Rohan" still holds for the merged Rohan
+        conn.execute(
+            "INSERT INTO face_suggestion_rejections (face_id, person_id) "
+            "SELECT face_id, %s FROM face_suggestion_rejections WHERE person_id = ANY(%s) "
+            "ON CONFLICT DO NOTHING",
+            (target, sources),
         )
         conn.execute(
             "DELETE FROM people WHERE cluster_id = ANY(%s) AND cluster_id <> %s", (sources, target)

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     photo_roots: list[Path] = Field(default_factory=list)
     # Face processing is opt-in per folder. Empty means faces are never computed.
     face_roots: list[Path] = Field(default_factory=list)
+    face_suggest_threshold: float = 0.5  # "Is this X?": cosine between cluster centroids
     video_enabled: bool = True
     # Camera-roll backup folders (PhotoSync, Syncthing, a synced iCloud/Google Photos
     # folder...). New files there are copied into import_dest as YYYY/YYYY-MM/name.

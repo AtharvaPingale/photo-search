@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -51,6 +51,36 @@ def list_people(include_hidden: bool = False) -> list[dict[str, Any]]:
         {**r, "sample_crops": [f"/api/faces/{fid}/crop" for fid in r.pop("sample_faces") or []]}
         for r in rows
     ]
+
+
+class SuggestionIn(BaseModel):
+    cluster_id: int
+    person_id: int
+    face_id: uuid.UUID  # one of the faces shown, to detect a re-clustering in between
+    name: str
+
+
+@router.get("/people/suggestions")
+def suggestions() -> list[dict[str, Any]]:
+    from workers.face_suggest import suggestions as suggest
+
+    out = suggest()
+    for s in out:
+        s["crops"] = [f"/api/faces/{f}/crop" for f in s["faces"]]
+        s["person_crops"] = [f"/api/faces/{f}/crop" for f in s.pop("person_faces")]
+    return out
+
+
+@router.post("/people/suggestions/{answer}")
+def answer_suggestion(answer: Literal["accept", "reject"], body: SuggestionIn) -> dict[str, bool]:
+    from workers import face_suggest
+
+    act = face_suggest.accept if answer == "accept" else face_suggest.reject
+    try:
+        act(body.cluster_id, body.person_id, body.face_id, body.name)
+    except face_suggest.SuggestionStale as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True}
 
 
 @router.get("/people/{cluster_id}/faces")

@@ -190,6 +190,7 @@ An online map server would learn which places you look at, so by default nothing
 - Opt-in per folder: faces are only detected under `PS_FACE_ROOTS`. Unset = never.
 - InsightFace (`buffalo_l`: SCRFD detection + ArcFace embeddings) on the GPU, HDBSCAN clustering. Re-clustering keeps names (new clusters inherit the id of the old cluster they overlap most) and never overrides manual edits.
 - People tab: name a cluster (and aliases such as "me"), select several to merge, select faces to split them off or mark "not this person", assign unclustered faces.
+- **"Is this Rohan?"** The People tab asks about unnamed groups that look like someone you've named. Yes merges them; No is remembered, even after re-clustering. The cut-off is `PS_FACE_SUGGEST_THRESHOLD` (0.5, untuned): label faces as below, then `python -m eval.face_eval suggest` reports precision and recall and recommends a value.
 - Then "me and Rohan hiking" filters to photos containing both.
 - `photo-search faces wipe` deletes every detection, embedding, cluster, name and crop.
 - Quality: `python -m eval.face_eval sample` writes a CSV of faces to label by name; `make face-eval` reports purity, completeness, coverage (share of faces that got a cluster) and pairwise precision/recall.

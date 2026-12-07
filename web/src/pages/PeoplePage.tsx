@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { api, type Face, type Person } from "../api";
+import { api, type Face, type Person, type Suggestion } from "../api";
 import { Lightbox } from "../components/Lightbox";
 import { navigate, type Route } from "../router";
 import { startRegionSearch } from "../regionSearch";
@@ -53,6 +53,7 @@ function PeopleList() {
         Face data stays on this machine; <code>photo-search faces wipe</code> removes all of it.
       </p>
       {error && <div className="banner warn">{error}</div>}
+      <Suggestions people={people} onAnswered={load} />
       {people === null && <div className="spinner" />}
       {people?.length === 0 && (
         <div className="empty">No face groups yet. Faces are opt-in: set PS_FACE_ROOTS, then run faces detect + cluster.</div>
@@ -76,6 +77,52 @@ function PeopleList() {
         ))}
       </div>
     </div>
+  );
+}
+
+function Suggestions({ people, onAnswered }: { people: Person[] | null; onAnswered: () => Promise<void> }) {
+  const [items, setItems] = useState<Suggestion[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api.suggestions().then(setItems).catch(() => setItems([])), []);
+  // `people` changes after naming or merging, which can create or remove suggestions
+  useEffect(() => void load(), [load, people]);
+
+  const answer = async (kind: "accept" | "reject", s: Suggestion) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.answerSuggestion(kind, s);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "could not save the answer");
+    }
+    await onAnswered(); // reloads people, which reloads the suggestions
+    setBusy(false);
+  };
+
+  const s = items[0]; // one question at a time
+  return (
+    <>
+      {error && <div className="banner warn">{error}</div>}
+      {s && (
+        <div className="banner suggestion">
+          <button className="suggestion-faces" onClick={() => navigate(`people/${s.cluster_id}`)} aria-label="see this group">
+            {s.crops.map((u) => <img key={u} src={u} alt="" />)}
+          </button>
+          <strong>Is this {s.name}?</strong>
+          <div className="suggestion-faces" aria-label={`known photos of ${s.name}`}>
+            {s.person_crops.map((u) => <img key={u} src={u} alt="" />)}
+          </div>
+          <div className="actions">
+            <button className="primary" disabled={busy} onClick={() => void answer("accept", s)}>Yes</button>
+            <button className="ghost" disabled={busy} onClick={() => void answer("reject", s)}>No</button>
+          </div>
+          <span className="muted small">
+            {s.n_faces} faces{items.length > 1 ? ` · ${items.length - 1} more to review` : ""}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 

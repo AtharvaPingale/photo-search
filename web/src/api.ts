@@ -133,6 +133,15 @@ export type Person = {
   sample_crops: string[];
 };
 
+export type Suggestion = {
+  cluster_id: number;
+  person_id: number;
+  name: string;
+  n_faces: number;
+  faces: string[];
+  crops: string[];
+  person_crops: string[];
+};
 export type Face = { id: string; photo_id: string; det_score: number; manual?: boolean; crop_url: string; thumb_url?: string };
 
 export type Album = {
@@ -340,6 +349,11 @@ export const api = {
   vocab: () => request<{ cameras: string[]; lenses: string[]; places: string[]; people: string[] }>("GET", "/api/vocab"),
 
   people: () => request<Person[]>("GET", "/api/people"),
+  suggestions: () => request<Suggestion[]>("GET", "/api/people/suggestions"),
+  answerSuggestion: (answer: "accept" | "reject", s: Suggestion) =>
+    request<{ ok: boolean }>("POST", `/api/people/suggestions/${answer}`, {
+      cluster_id: s.cluster_id, person_id: s.person_id, face_id: s.faces[0], name: s.name,
+    }),
   personFaces: (id: number) => request<Face[]>("GET", `/api/people/${id}/faces`),
   unassignedFaces: () => request<Face[]>("GET", "/api/faces/unassigned"),
   updatePerson: (id: number, body: { name?: string | null; aliases?: string[]; hidden?: boolean }) =>
