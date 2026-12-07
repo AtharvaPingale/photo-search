@@ -30,6 +30,7 @@ from api.db.session import get_conn
 from api.ml.clip import get_clip
 from workers.embed import load_embeddings
 from workers.media import media_kind
+from workers.stories import carry_over
 
 log = logging.getLogger(__name__)
 
@@ -303,6 +304,11 @@ def build_albums(
     albums = [s for s in segs if len(s.photos) >= min_photos]
 
     with get_conn() as conn:
+        stories = conn.execute(
+            "SELECT a.story, a.title, array_agg(ap.photo_id) AS ids FROM albums a "
+            "JOIN album_photos ap ON ap.album_id = a.id WHERE a.auto AND a.story IS NOT NULL "
+            "GROUP BY a.id"
+        ).fetchall()
         conn.execute("DELETE FROM albums WHERE auto")
         conn.commit()
     for seg in albums:
@@ -333,6 +339,8 @@ def build_albums(
                 [(aid, i) for i in ids],
             )
             conn.commit()
+    if stories:
+        carry_over(stories)
     return {"albums": len(albums), "segments": len(segs)}
 
 

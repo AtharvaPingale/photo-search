@@ -6,7 +6,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from api.db.session import get_conn
+from api.llm import LLMError
 from api.urls import thumb_url
+from workers.stories import StoryError, write_story
 
 router = APIRouter(tags=["albums"])
 
@@ -41,3 +43,16 @@ def album(album_id: uuid.UUID) -> dict[str, Any]:
             (album_id,),
         ).fetchall()
     return {**a, "photos": [{**p, "thumb_url": thumb_url(p["id"], p["file_hash"])} for p in photos]}
+
+
+@router.post("/albums/{album_id}/story")
+def write(album_id: uuid.UUID) -> dict[str, Any]:
+    """Write (or rewrite) the album's story. Takes as long as the LLM does."""
+    try:
+        return write_story(album_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except StoryError as e:
+        raise HTTPException(422, str(e)) from e
+    except LLMError as e:
+        raise HTTPException(503, f"the language model isn't available: {e}") from e

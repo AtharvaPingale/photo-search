@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { api, type Album, type Group } from "../api";
+import { api, type Album, type Group, type Story } from "../api";
 import { Lightbox } from "../components/Lightbox";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { LabelBest } from "./LabelBest";
@@ -56,9 +56,61 @@ function AlbumDetail({ id }: { id: string }) {
         <h1>{album?.title ?? "…"}</h1>
       </header>
       {album?.summary && <p className="muted">{album.summary}</p>}
+      {album && (
+        <TripStory
+          id={id}
+          initial={album.story}
+          thumbs={new Map(album.photos.map((p, i) => [p.id, { url: p.thumb_url, index: i }]))}
+          onOpen={setOpen}
+        />
+      )}
       <PhotoGrid photos={photos} onOpen={setOpen} loading={album === null} />
       {open !== null && <Lightbox items={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)} onRegionSearch={startRegionSearch} />}
     </div>
+  );
+}
+
+function TripStory({ id, initial, thumbs, onOpen }: {
+  id: string;
+  initial: Story | null;
+  thumbs: Map<string, { url: string; index: number }>;
+  onOpen: (index: number) => void;
+}) {
+  const [story, setStory] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const write = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setStory(await api.writeStory(id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "could not write the story");
+    }
+    setBusy(false);
+  };
+  return (
+    <section className="story">
+      {story?.paragraphs.map((p, i) => (
+        <div key={i}>
+          <p>{p.text}</p>
+          <div className="story-photos">
+            {p.photo_ids.map((pid) => {
+              const t = thumbs.get(pid); // a cited photo may have been trashed since
+              return t ? (
+                <button key={pid} onClick={() => onOpen(t.index)} aria-label="open photo">
+                  <img src={t.url} loading="lazy" alt="" />
+                </button>
+              ) : null;
+            })}
+          </div>
+        </div>
+      ))}
+      {error && <div className="notice error">{error}</div>}
+      <button className="link" disabled={busy} onClick={() => void write()}>
+        {busy ? "Writing…" : story ? "Rewrite story" : "Write a story"}
+      </button>
+    </section>
   );
 }
 

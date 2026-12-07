@@ -144,6 +144,7 @@ export type Suggestion = {
 };
 export type Face = { id: string; photo_id: string; det_score: number; manual?: boolean; crop_url: string; thumb_url?: string };
 
+export type Story = { paragraphs: { text: string; photo_ids: string[] }[]; model: string };
 export type Album = {
   id: string;
   title: string;
@@ -364,8 +365,9 @@ export const api = {
     request<{ ok: boolean }>("POST", `/api/faces/${faceId}/assign`, { cluster_id }),
 
   albums: () => request<Album[]>("GET", "/api/albums"),
+  writeStory: (id: string) => request<Story>("POST", `/api/albums/${id}/story`),
   album: (id: string) =>
-    request<Album & { photos: { id: string; thumb_url: string; is_video_frame: boolean }[] }>("GET", `/api/albums/${id}`),
+    request<Album & { story: Story | null; photos: { id: string; thumb_url: string; is_video_frame: boolean }[] }>("GET", `/api/albums/${id}`),
   groups: (kind: "duplicate" | "burst") => request<Group[]>("GET", `/api/groups/${kind}`),
   mapInfo: () => request<MapInfo>("GET", "/api/map"),
   mapClusters: (b: BBox, zoom: number) => request<MapCluster[]>("GET", `/api/map/clusters?${qs({ ...b, zoom })}`),

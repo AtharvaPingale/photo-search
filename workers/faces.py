@@ -331,6 +331,7 @@ def wipe_faces() -> dict[str, int]:
     with get_conn() as conn:
         n_faces = conn.execute("DELETE FROM faces").rowcount
         n_people = conn.execute("DELETE FROM people").rowcount
+        conn.execute("UPDATE albums SET story = NULL")  # stories name people
         conn.execute("UPDATE photos SET faces_indexed_at = NULL WHERE faces_indexed_at IS NOT NULL")
         conn.commit()
     shutil.rmtree(get_settings().faces_dir, ignore_errors=True)
