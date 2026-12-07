@@ -398,30 +398,41 @@ def parse_xmp_keywords(xmp: str) -> list[str]:
 
 def read_keywords(path: Path) -> list[str]:
     """Lightroom keywords from an XMP sidecar (RAW) or the file's embedded XMP packet."""
-    from_sidecar: list[str] = []
-    for sidecar in (path.with_suffix(path.suffix + ".xmp"), path.with_suffix(".xmp")):
-        if sidecar.exists():
+    found: list[str] = []
+    for sidecar in (path.with_name(path.name + ".xmp"), path.with_suffix(".xmp")):
+        for candidate in (sidecar, sidecar.with_suffix(".XMP")):
+            if not candidate.exists():
+                continue
             try:
-                text = sidecar.read_text(errors="ignore")
+                text = candidate.read_text(errors="ignore")
             except OSError:
                 continue
-            from_sidecar = parse_xmp_keywords(text)
+            found += parse_xmp_keywords(text)
+            # a sidecar we made adds to what was there before; anyone else's replaces it
             if "ps:Created=" not in text:
-                return from_sidecar
-            break  # a sidecar we made adds to the embedded keywords, it doesn't replace them
-    return list(dict.fromkeys(from_sidecar + _embedded_keywords(path)))
+                return list(dict.fromkeys(found))
+            break
+    return list(dict.fromkeys(found + _embedded_keywords(path)))
 
 
-def _embedded_keywords(path: Path) -> list[str]:
+def _embedded_xmp(path: Path) -> str:
     if media_kind(path) == "video":
-        return []
+        return ""
     try:
         with path.open("rb") as f:
             head = f.read(512 * 1024)
     except OSError:
-        return []
+        return ""
     m = _XMP_BLOCK.search(head)
-    return parse_xmp_keywords(m.group(0).decode("utf-8", "ignore")) if m else []
+    return m.group(0).decode("utf-8", "ignore") if m else ""
+
+
+def _embedded_keywords(path: Path) -> list[str]:
+    return parse_xmp_keywords(_embedded_xmp(path))
+
+
+def has_embedded_description(path: Path) -> bool:
+    return ":description" in _embedded_xmp(path)
 
 
 def local_now() -> datetime:

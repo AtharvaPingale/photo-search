@@ -303,14 +303,8 @@ def build_albums(
     segs = group_trips(segment_timeline(photos, gap_h), home_region(photos))
     albums = [s for s in segs if len(s.photos) >= min_photos]
 
-    with get_conn() as conn:
-        stories = conn.execute(
-            "SELECT a.story, a.title, array_agg(ap.photo_id) AS ids FROM albums a "
-            "JOIN album_photos ap ON ap.album_id = a.id WHERE a.auto AND a.story IS NOT NULL "
-            "GROUP BY a.id"
-        ).fetchall()
-        conn.execute("DELETE FROM albums WHERE auto")
-        conn.commit()
+    # titles first: they can take minutes, and nothing is touched until they're all done
+    built = []
     for seg in albums:
         ids = [p["id"] for p in seg.photos]
         with get_conn() as conn:
@@ -326,8 +320,18 @@ def build_albums(
         cover = max(seg.photos, key=lambda p: p["sharpness"] or 0)["id"]
         lat = np.nanmean([p["lat"] for p in seg.photos if p["lat"] is not None] or [np.nan])
         lon = np.nanmean([p["lon"] for p in seg.photos if p["lon"] is not None] or [np.nan])
-        aid = uuid.uuid4()
-        with get_conn() as conn, conn.cursor() as cur:
+        built.append((seg, ids, title, summary, cover, lat, lon))
+
+    # then swap albums and stories in one transaction, so an interrupted run changes nothing
+    with get_conn() as conn, conn.cursor() as cur:
+        stories = conn.execute(
+            "SELECT a.story, a.title, array_agg(ap.photo_id) AS ids FROM albums a "
+            "JOIN album_photos ap ON ap.album_id = a.id WHERE a.auto AND a.story IS NOT NULL "
+            "GROUP BY a.id"
+        ).fetchall()
+        cur.execute("DELETE FROM albums WHERE auto")
+        for seg, ids, title, summary, cover, lat, lon in built:
+            aid = uuid.uuid4()
             cur.execute(
                 "INSERT INTO albums (id, title, summary, start_at, end_at, place_name, lat, lon, cover_photo_id) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -338,9 +342,9 @@ def build_albums(
                 "INSERT INTO album_photos (album_id, photo_id) VALUES (%s, %s)",
                 [(aid, i) for i in ids],
             )
-            conn.commit()
-    if stories:
-        carry_over(stories)
+        if stories:
+            carry_over(conn, stories)
+        conn.commit()
     return {"albums": len(albums), "segments": len(segs)}
 
 

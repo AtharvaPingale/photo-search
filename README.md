@@ -249,10 +249,10 @@ Report the per-category table honestly, including categories that got worse (fin
 
 `photo-search xmp export` writes named people (`PersonInImage` and keywords) and captions into `.xmp` sidecars, so they outlive this app. It shows what it would change and asks first (`--dry-run` stops there; `--no-captions` leaves captions out).
 
-- Originals are never written. RAW files get `IMG.xmp`; other photos get `IMG.jpg.xmp`, unless they already own an `IMG.xmp`. Some editors (Lightroom among them) ignore sidecars for JPEG and HEIC.
+- Originals are never written. RAW files get `IMG.xmp` (two RAWs with one name share it); other photos get `IMG.jpg.xmp`. Some editors (Lightroom among them) ignore sidecars for JPEG and HEIC.
 - Existing sidecars are merged into, and copied to `DATA_DIR/xmp-backups` before their first change. Your own keywords and descriptions are kept.
 - What it adds is marked, so re-indexing doesn't read it back as your keywords, and running it again updates or removes only that.
-- `faces wipe`, renaming or hiding a person doesn't touch sidecars until you export again.
+- `faces wipe`, renaming or hiding a person doesn't touch sidecars until you export again. Export only visits photos in the library: sidecars of trashed or deleted photos keep their names.
 
 ## Auto import, backups and moving to a new machine
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -98,3 +99,25 @@ def test_story_that_never_passes_is_not_saved(album, monkeypatch):
 
 def test_no_llm_is_a_503(album):
     assert TestClient(app).post(f"/api/albums/{album}/story").status_code == 503
+
+
+def test_renaming_a_person_drops_stories_that_may_name_them(album):
+    with get_conn() as conn:
+        pid = conn.execute("SELECT id FROM photos LIMIT 1").fetchone()["id"]
+        conn.execute("INSERT INTO people (cluster_id, name) VALUES (1, 'Priya')")
+        conn.execute(
+            "INSERT INTO faces (id, photo_id, bbox, embedding, cluster_id) "
+            "VALUES (gen_random_uuid(), %s, '{0,0,9,9}', %s, 1)",
+            (pid, np.ones(512)),
+        )
+        conn.execute("UPDATE albums SET story = '{\"paragraphs\": []}'")
+        conn.commit()
+
+    def story():
+        with get_conn() as conn:
+            return conn.execute("SELECT story FROM albums").fetchone()["story"]
+
+    faces.name_cluster(1, "Priya", ["P"])  # aliases only
+    assert story() is not None
+    faces.name_cluster(1, "Priya", hidden=True)
+    assert story() is None

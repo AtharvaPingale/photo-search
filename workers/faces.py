@@ -27,6 +27,7 @@ from api.config import get_settings
 from api.db.session import get_conn
 from api.db.util import vec
 from api.paths import resolve, stored
+from workers.stories import forget_stories
 
 log = logging.getLogger(__name__)
 
@@ -255,6 +256,11 @@ def name_cluster(
     cluster_id: int, name: str | None, aliases: list[str] | None = None, hidden: bool | None = None
 ) -> None:
     with get_conn() as conn:
+        old = conn.execute(
+            "SELECT name, hidden FROM people WHERE cluster_id = %s", (cluster_id,)
+        ).fetchone()
+        if old and old["name"] and (old["name"] != name or (hidden and not old["hidden"])):
+            forget_stories(conn, [cluster_id])
         conn.execute(
             "INSERT INTO people (cluster_id, name, aliases, hidden) VALUES (%s, %s, %s, coalesce(%s, FALSE)) "
             "ON CONFLICT (cluster_id) DO UPDATE SET name = EXCLUDED.name, "
@@ -267,6 +273,14 @@ def name_cluster(
 
 def merge_clusters(sources: list[int], target: int) -> int:
     with get_conn() as conn:
+        # a source that had another name stops being called that
+        renamed = conn.execute(
+            "SELECT s.cluster_id FROM people s LEFT JOIN people t ON t.cluster_id = %s "
+            "WHERE s.cluster_id = ANY(%s) AND s.name IS NOT NULL AND t.name IS NOT NULL "
+            "AND s.name <> t.name",
+            (target, sources),
+        ).fetchall()
+        forget_stories(conn, [r["cluster_id"] for r in renamed])
         n = conn.execute(
             "UPDATE faces SET cluster_id = %s, manual = TRUE WHERE cluster_id = ANY(%s)",
             (target, [s for s in sources if s != target]),

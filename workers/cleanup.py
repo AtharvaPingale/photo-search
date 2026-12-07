@@ -143,10 +143,14 @@ def _trash_one(
         )
         model = get_image_model_spec().name
         conn.execute(
-            "UPDATE quality_labels q SET sharpness = p.sharpness, exposure_clip = p.exposure_clip, "
-            "embed_model = %s, embedding = (SELECT embedding FROM image_embeddings e "
-            "WHERE e.photo_id = p.id AND e.model = %s) FROM photos p WHERE p.id = %s AND q.photo_id = p.id",
-            (model, model, r["id"]),
+            # coalesce: a restored photo that isn't re-embedded yet keeps what was saved
+            "UPDATE quality_labels q SET sharpness = coalesce(p.sharpness, q.sharpness), "
+            "exposure_clip = coalesce(p.exposure_clip, q.exposure_clip), "
+            "embed_model = CASE WHEN e.embedding IS NULL THEN q.embed_model ELSE e.model END, "
+            "embedding = coalesce(e.embedding, q.embedding) "
+            "FROM photos p LEFT JOIN image_embeddings e ON e.photo_id = p.id AND e.model = %s "
+            "WHERE p.id = %s AND q.photo_id = p.id",
+            (model, r["id"]),
         )
         derived = _derived_files(conn, r["id"])
         conn.execute("DELETE FROM photos WHERE id = %s", (r["id"],))

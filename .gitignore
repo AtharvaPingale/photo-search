@@ -20,6 +20,11 @@ mlruns/
 # eval labels that contain people's names or photo paths from your library
 eval/queries/face_labels.csv
 eval/queries/dup_pairs.csv
+eval/queries/agent_qa.jsonl
+eval/queries/agent_ratings.jsonl
+# reports quote answers, names and places; only the library-independent parser ones are shared
+eval/reports/*
+!eval/reports/*_parser_*
 
 web/node_modules/
 web/dist/

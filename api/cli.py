@@ -272,6 +272,7 @@ def faces_wipe(yes: Annotated[bool, typer.Option("--yes", "-y")] = False) -> Non
     if not yes:
         typer.confirm("Delete all face data (detections, clusters, names, crops)?", abort=True)
     console.print(wipe_faces())
+    console.print("if you used `xmp export`, run it again to take names out of sidecars")
 
 
 @faces_app.command("name")

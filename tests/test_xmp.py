@@ -78,7 +78,12 @@ def test_creates_updates_and_removes_only_its_own_tags(photo):
 
 def test_merges_into_a_lightroom_sidecar_without_taking_over(photo):
     side = photo.with_suffix(".xmp")
-    side.write_text(LIGHTROOM)
+    original = LIGHTROOM.replace(
+        "crs:Exposure2012",
+        'xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" '
+        'photoshop:SidecarForExtension="JPG" crs:Exposure2012',
+    )
+    side.write_text(original)
     _name("Priya", "Rohan")
     assert xmp.export()["update"] == 1
     text = side.read_text()
@@ -87,7 +92,7 @@ def test_merges_into_a_lightroom_sidecar_without_taking_over(photo):
     assert media.read_keywords(photo) == ["holiday", "Priya"]
     assert xmp.export()["unchanged"] == 1
     (backup,) = (get_settings().data_dir / "xmp-backups").glob("*a.xmp")
-    assert backup.read_text() == LIGHTROOM
+    assert backup.read_text() == original
 
     _name()  # Priya was the user's keyword before us, so it stays
     xmp.export()
@@ -139,3 +144,61 @@ def test_cli_asks_before_writing(photo):
     assert r.exit_code != 0 and not side.exists()
     assert CliRunner().invoke(app, ["xmp", "export", "--yes"]).exit_code == 0
     assert side.exists()
+
+
+def test_two_raws_share_one_sidecar_and_a_jpeg_never_takes_it(photo, tmp_path):
+    cr2, dng = photo.with_suffix(".cr2"), photo.with_suffix(".dng")
+    assert xmp.sidecar_for(cr2) == xmp.sidecar_for(dng)
+    photo.with_suffix(".xmp").write_text(LIGHTROOM)  # its RAW has been trashed
+    assert xmp.sidecar_for(photo).name == "a.jpg.xmp"
+    _name("Rohan")
+    xmp.export()
+    assert photo.with_suffix(".xmp").read_text() == LIGHTROOM
+    assert media.read_keywords(photo) == ["holiday", "Priya"]  # still inherited
+
+
+def test_merge_keeps_attribute_line_breaks_and_drops_illegal_characters():
+    side = LIGHTROOM.replace('crs:Exposure2012="+0.50"', 'crs:Note="one&#xA;two&#x9;three"')
+    out = xmp.merge(side.encode(), ["Ro\x0bhan"], "a\x00b", [])
+    assert out and 'crs:Note="one&#xA;two&#x9;three"' in out
+    assert "<rdf:li>Rohan</rdf:li>" in out and xmp.minidom.parseString(out)
+
+
+def test_merge_matches_namespaces_attributes_and_ignores_nested_blocks():
+    side = """<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:core="http://purl.org/dc/elements/1.1/"
+     xmlns:mm="urn:mm" xmlns:dc="http://purl.org/dc/elements/1.1/">
+   <mm:Pantry><rdf:Bag><rdf:li><rdf:Description>
+     <dc:subject><rdf:Bag><rdf:li>ingredient</rdf:li></rdf:Bag></dc:subject>
+   </rdf:Description></rdf:li></rdf:Bag></mm:Pantry>
+   <core:description><rdf:Alt><rdf:li xml:lang="x-default">Mine</rdf:li></rdf:Alt></core:description>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"""
+    out = xmp.merge(side, ["Rohan"], "machine caption", [])
+    assert out and "machine caption" not in out
+    pantry = out[out.index("<mm:Pantry>") : out.index("</mm:Pantry>")]
+    assert "Rohan" not in pantry
+
+    # Adobe tools rewrite simple properties as attributes
+    ours = xmp.merge(None, [], "old caption", [])
+    assert ours
+    compact = ours.replace("<ps:Description>old caption</ps:Description>", "").replace(
+        'ps:Created="true"', 'ps:Created="true" ps:Description="old caption"'
+    )
+    new = xmp.merge(compact, [], "new caption", [])
+    assert new and "old caption" not in new and new.count("new caption") == 2
+
+
+def test_no_backup_of_our_own_sidecars_and_uppercase_is_found(photo):
+    backups = get_settings().data_dir / "xmp-backups"
+    before = set(backups.glob("*")) if backups.exists() else set()
+    _name("Rohan")
+    xmp.export()
+    _name("Priya")
+    xmp.export()
+    assert (set(backups.glob("*")) if backups.exists() else set()) == before
+    side = photo.parent / "a.jpg.xmp"
+    side.rename(photo.parent / "a.jpg.XMP")
+    assert xmp.sidecar_for(photo).name == "a.jpg.XMP"

@@ -98,7 +98,13 @@ def undo_label(label_set: uuid.UUID) -> dict[str, bool]:
 @router.get("/stats")
 def stats() -> dict[str, Any]:
     with get_conn() as conn:
-        labelled = _count(conn, "SELECT count(DISTINCT label_set) AS n FROM quality_labels")
+        labelled = _count(
+            conn,
+            # only sets training can use: every member still there, or saved when trashed
+            "SELECT count(*) AS n FROM (SELECT q.label_set FROM quality_labels q "
+            "LEFT JOIN photos p ON p.id = q.photo_id GROUP BY q.label_set "
+            "HAVING count(*) > 1 AND bool_and(p.id IS NOT NULL OR q.sharpness IS NOT NULL)) s",
+        )
         scored = _count(conn, "SELECT count(*) AS n FROM photos WHERE quality IS NOT NULL")
     head = None
     if quality.head_path().exists():

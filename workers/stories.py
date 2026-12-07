@@ -218,36 +218,44 @@ def write_story(album_id: uuid.UUID) -> dict[str, Any]:
     return {**story, "problems": complaints}  # what was left out, and why
 
 
-def carry_over(old: list[dict[str, Any]]) -> int:
+def carry_over(conn: Conn, old: list[dict[str, Any]]) -> int:
     """`organize` rebuilds auto albums. Give a story to the new album holding nearly the same
-    photos, if it still passes the fact check there. `old`: [{story, ids}]."""
+    photos, if it still passes the fact check there. `old`: [{story, title, ids}]. The
+    caller commits."""
     kept = 0
-    with get_conn() as conn:
-        albums = conn.execute(
-            "SELECT album_id, array_agg(photo_id) AS ids FROM album_photos GROUP BY album_id"
-        ).fetchall()
-        for o in old:
-            before = set(o["ids"])
-            best = max(
-                albums,
-                key=lambda a: len(before & set(a["ids"])) / len(before | set(a["ids"])),
-                default=None,
-            )
-            if best is None or len(before & set(best["ids"])) < 0.8 * len(
-                before | set(best["ids"])
-            ):
-                continue
-            facts = gather(conn, best["album_id"])
-            cited = {i for p in o["story"]["paragraphs"] for i in p["photo_ids"]}
-            if not cited <= {str(i) for i in best["ids"]}:
-                continue
-            # the title is regenerated, so check against the old title's words too
-            facts.words |= _words(o["title"])
-            if any(check_text(p["text"], facts) for p in o["story"]["paragraphs"]):
-                continue
-            conn.execute(
-                "UPDATE albums SET story = %s WHERE id = %s", (Jsonb(o["story"]), best["album_id"])
-            )
-            kept += 1
-        conn.commit()
+    albums = conn.execute(
+        "SELECT album_id, array_agg(photo_id) AS ids FROM album_photos GROUP BY album_id"
+    ).fetchall()
+    for o in old:
+        before = set(o["ids"])
+        best = max(
+            albums,
+            key=lambda a: len(before & set(a["ids"])) / len(before | set(a["ids"])),
+            default=None,
+        )
+        if best is None or len(before & set(best["ids"])) < 0.8 * len(before | set(best["ids"])):
+            continue
+        facts = gather(conn, best["album_id"])
+        cited = {i for p in o["story"]["paragraphs"] for i in p["photo_ids"]}
+        if not cited <= {str(i) for i in best["ids"]}:
+            continue
+        # the title is regenerated, so check against the old title's words too
+        facts.words |= _words(o["title"])
+        if any(check_text(p["text"], facts) for p in o["story"]["paragraphs"]):
+            continue
+        conn.execute(
+            "UPDATE albums SET story = %s WHERE id = %s", (Jsonb(o["story"]), best["album_id"])
+        )
+        kept += 1
     return kept
+
+
+def forget_stories(conn: Conn, cluster_ids: list[int]) -> None:
+    """Drop stories of albums showing these face groups: their text may use a name that
+    has just been changed or hidden."""
+    conn.execute(
+        "UPDATE albums SET story = NULL WHERE story IS NOT NULL AND id IN ("
+        "SELECT ap.album_id FROM album_photos ap JOIN faces f ON f.photo_id = ap.photo_id "
+        "WHERE f.cluster_id = ANY(%s))",
+        (cluster_ids,),
+    )
