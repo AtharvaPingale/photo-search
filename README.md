@@ -245,6 +245,15 @@ Training pairs come from VLM captions (first sentences, boilerplate stripped), L
 
 Report the per-category table honestly, including categories that got worse (fine-tuning on captions tends to help objects/scenes and can hurt text-in-image and hard queries).
 
+## XMP sidecars
+
+`photo-search xmp export` writes named people (`PersonInImage` and keywords) and captions into `.xmp` sidecars, so they outlive this app. It shows what it would change and asks first (`--dry-run` stops there; `--no-captions` leaves captions out).
+
+- Originals are never written. RAW files get `IMG.xmp`; other photos get `IMG.jpg.xmp`, unless they already own an `IMG.xmp`. Some editors (Lightroom among them) ignore sidecars for JPEG and HEIC.
+- Existing sidecars are merged into, and copied to `DATA_DIR/xmp-backups` before their first change. Your own keywords and descriptions are kept.
+- What it adds is marked, so re-indexing doesn't read it back as your keywords, and running it again updates or removes only that.
+- `faces wipe`, renaming or hiding a person doesn't touch sidecars until you export again.
+
 ## Auto import, backups and moving to a new machine
 
 **Auto import.** Point `IMPORT_DIR` (Docker) or `PS_IMPORT_DIRS` at your phone's backup folder (PhotoSync, Syncthing, a synced iCloud/Google Photos folder). New files are copied (or moved, `PS_IMPORT_MODE=move`) into `Imported/YYYY/YYYY-MM/` and indexed. Duplicates are detected by content hash (backup apps love re-uploading "IMG_0001 (1).HEIC"); a ledger remembers every file ever imported, so deleting a photo from the library doesn't make it reappear on the next sync; files still being uploaded are left for the next sweep; XMP/AAE sidecars come along. The watcher sweeps on every change and every 10 minutes; `photo-search import` runs it once.

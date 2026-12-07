@@ -376,13 +376,19 @@ def _pillow_tags(path: Path) -> dict[str, Any]:
 _XMP_BLOCK = re.compile(rb"<x:xmpmeta.*?</x:xmpmeta>", re.S)
 _SUBJECT = re.compile(r"<dc:subject>(.*?)</dc:subject>", re.S)
 _HIER = re.compile(r"<lr:hierarchicalSubject>(.*?)</lr:hierarchicalSubject>", re.S)
+_OURS = re.compile(r"<ps:Subjects[^>]*>(.*?)</ps:Subjects>", re.S)
 _LI = re.compile(r"<rdf:li[^>]*>(.*?)</rdf:li>", re.S)
 
 
 def parse_xmp_keywords(xmp: str) -> list[str]:
     kws: list[str] = []
+    # tags `photo-search xmp export` added are not yours: reading them back would make a
+    # renamed or removed person stick as a keyword
+    ours = {li.strip() for block in _OURS.findall(xmp) for li in _LI.findall(block)}
     for block in _SUBJECT.findall(xmp) + _HIER.findall(xmp):
         for li in _LI.findall(block):
+            if li.strip() in ours:
+                continue
             for part in li.split("|"):  # hierarchical: "Places|USA|Chicago"
                 part = part.strip()
                 if part and part not in kws:
@@ -392,12 +398,21 @@ def parse_xmp_keywords(xmp: str) -> list[str]:
 
 def read_keywords(path: Path) -> list[str]:
     """Lightroom keywords from an XMP sidecar (RAW) or the file's embedded XMP packet."""
-    for sidecar in (path.with_suffix(".xmp"), path.with_suffix(path.suffix + ".xmp")):
+    from_sidecar: list[str] = []
+    for sidecar in (path.with_suffix(path.suffix + ".xmp"), path.with_suffix(".xmp")):
         if sidecar.exists():
             try:
-                return parse_xmp_keywords(sidecar.read_text(errors="ignore"))
+                text = sidecar.read_text(errors="ignore")
             except OSError:
-                pass
+                continue
+            from_sidecar = parse_xmp_keywords(text)
+            if "ps:Created=" not in text:
+                return from_sidecar
+            break  # a sidecar we made adds to the embedded keywords, it doesn't replace them
+    return list(dict.fromkeys(from_sidecar + _embedded_keywords(path)))
+
+
+def _embedded_keywords(path: Path) -> list[str]:
     if media_kind(path) == "video":
         return []
     try:

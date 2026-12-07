@@ -34,6 +34,8 @@ trash_app = typer.Typer(no_args_is_help=True, help="Trash: list, restore, perman
 app.add_typer(trash_app, name="trash")
 parser_app = typer.Typer(no_args_is_help=True, help="Query parser: what the rules miss")
 app.add_typer(parser_app, name="parser")
+xmp_app = typer.Typer(no_args_is_help=True, help="XMP sidecars: take your metadata with you")
+app.add_typer(xmp_app, name="xmp")
 console = Console()
 
 
@@ -583,6 +585,35 @@ def parser_clear(yes: Annotated[bool, typer.Option("--yes", help="don't ask")] =
     if not yes and not typer.confirm("Delete all logged parser misses?"):
         raise typer.Abort()
     console.print(f"deleted {misses.clear()}")
+
+
+@xmp_app.command("export")
+def xmp_export(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="only count what would change")
+    ] = False,
+    captions: Annotated[bool, typer.Option(help="also write captions")] = True,
+    yes: Annotated[bool, typer.Option("--yes", help="don't ask")] = False,
+) -> None:
+    """Write people and captions into .xmp sidecars next to your photos (never the originals)."""
+    from workers import xmp
+
+    plan = xmp.export(dry_run=True, captions=captions)
+    console.print(
+        f"{plan['create']} sidecars to create, {plan['update']} to update, "
+        f"{plan['unchanged']} photos need nothing, {plan['missing']} files missing"
+    )
+    out = plan
+    if not dry_run and (plan["create"] or plan["update"]):
+        if not yes and not typer.confirm("Write them?"):
+            raise typer.Abort()
+        out = xmp.export(captions=captions)
+        console.print(f"created {out['create']}, updated {out['update']}")
+    for f in out["failed"][:20]:
+        console.print(Text(f"skipped {f['path']}: {f['error']}"))
+    if out["failed"]:
+        console.print(f"{len(out['failed'])} skipped")
+        raise typer.Exit(1)
 
 
 @app.command("import")
